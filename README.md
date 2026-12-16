@@ -1,4 +1,4 @@
-# OSDM — Open Source Download Manager for Windows
+# Open Source Download Manager (OSDM) for Windows
 
 A download manager for Windows 10/11 that handles web and FTP downloads, BitTorrent and magnet links, and video sites, from one queue.
 

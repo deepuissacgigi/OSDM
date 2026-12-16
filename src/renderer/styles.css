@@ -56,9 +56,9 @@ kbd { font: 11px/1 Consolas, monospace; padding: 2px 5px; border: 1px solid var(
 
 /* ---------- title bar ---------- */
 .titlebar { height: 40px; display: flex; align-items: center; gap: 16px; padding: 0 12px; -webkit-app-region: drag; flex: none; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; letter-spacing: .3px; }
+.brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; font-weight: 600; font-size: 14px; letter-spacing: .3px; }
 .logo { width: 22px; height: 22px; }
-.search { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; height: 28px; width: min(420px, 40vw); margin-left: 40px; }
+.search { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; height: 28px; width: min(420px, 40vw); margin-left: 24px; }
 .search svg { width: 15px; height: 15px; fill: none; stroke: var(--muted); stroke-width: 2; }
 .search input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; }
 .titlebar-spacer { flex: 1; min-width: 140px; }

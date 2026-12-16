@@ -856,15 +856,15 @@ function openWelcome () {
   const { el, close } = openModal(`
     <div class="body welcome">
       <svg viewBox="0 0 24 24" class="logo-big"><rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent)"/><path d="M12 6v8m0 0-3.5-3.5M12 14l3.5-3.5M7.5 17.5h9" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <h2>Welcome to OSDM</h2>
+      <h2>Welcome to Open Source Download Manager</h2>
       <p>Three optional steps to get the most out of it. You can change all of this later in Settings.</p>
       <div class="steps">
         <div class="step">${icon('folder')}<div><b>Download folder</b><small id="wDir">${esc(state.settings.downloadDir)}</small></div><button class="btn small" id="wDirBtn">Change…</button></div>
-        <div class="step">${icon('link')}<div><b>Browser extension</b><small>Send downloads and videos from Chrome or Edge to OSDM.</small></div><button class="btn small" id="wExt">Set up…</button></div>
+        <div class="step">${icon('link')}<div><b>Browser extension</b><small>Send downloads and videos from Chrome or Edge to this app.</small></div><button class="btn small" id="wExt">Set up…</button></div>
         <div class="step">${icon('video')}<div><b>Video sites</b><small>Install yt-dlp to download from YouTube and 1000+ sites.</small></div><button class="btn small" id="wMedia">Install</button></div>
       </div>
     </div>
-    <footer><div class="grow"></div><button class="btn primary" id="wDone" autofocus>Start using OSDM</button></footer>`, { onClose: () => api.invoke('settings', { welcomeDone: true }) })
+    <footer><div class="grow"></div><button class="btn primary" id="wDone" autofocus>Get started</button></footer>`, { onClose: () => api.invoke('settings', { welcomeDone: true }) })
   $('#wDirBtn', el).onclick = async () => {
     const dir = await api.invoke('choose-folder', state.settings.downloadDir)
     if (dir) { state.settings = await api.invoke('settings', { downloadDir: dir }); $('#wDir', el).textContent = dir; refreshDiskSpace() }
@@ -904,9 +904,9 @@ function openSettings (tab = 'general') {
   const panes = {
     general: `<h4>General</h4>
       <label class="field"><span>Theme</span><select data-k="theme"><option value="system">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-      <label class="check"><input type="checkbox" data-k="startWithWindows"> Start OSDM when Windows starts</label>
+      <label class="check"><input type="checkbox" data-k="startWithWindows"> Start Open Source Download Manager when Windows starts</label>
       <label class="check"><input type="checkbox" data-k="startMinimized"> Start minimized to the tray</label>
-      <label class="check"><input type="checkbox" data-k="closeToTray"> Closing the window keeps OSDM running in the tray</label>
+      <label class="check"><input type="checkbox" data-k="closeToTray"> Closing the window keeps the app running in the tray</label>
       <label class="check"><input type="checkbox" data-k="notifications"> Show notifications</label>
       <label class="check"><input type="checkbox" data-k="clipboardMonitor"> Watch the clipboard for download links</label>
       <label class="check"><input type="checkbox" data-k="preventSleep"> Keep the PC awake while downloading</label>
@@ -921,8 +921,8 @@ function openSettings (tab = 'general') {
       </div>
       <label class="field"><span>When a file with the same name exists</span><select data-k="onConflict"><option value="rename">Add a number to the new file</option><option value="overwrite">Overwrite it</option></select></label>
       <label class="check"><input type="checkbox" data-k="autoStart"> Start new downloads right away</label>
-      <label class="check"><input type="checkbox" data-k="resumeOnStartup"> Resume unfinished downloads when OSDM starts</label>
-      <label class="field"><span>When all downloads finish (one time)</span><select data-k="afterQueue"><option value="none">Do nothing</option><option value="quit">Quit OSDM</option><option value="sleep">Sleep</option><option value="hibernate">Hibernate</option><option value="shutdown">Shut down</option></select></label>
+      <label class="check"><input type="checkbox" data-k="resumeOnStartup"> Resume unfinished downloads when the app starts</label>
+      <label class="field"><span>When all downloads finish (one time)</span><select data-k="afterQueue"><option value="none">Do nothing</option><option value="quit">Quit the app</option><option value="sleep">Sleep</option><option value="hibernate">Hibernate</option><option value="shutdown">Shut down</option></select></label>
       <label class="check"><input type="checkbox" data-k="autoRetry"> Retry failed downloads automatically (and as soon as the network comes back)</label>
       <div class="row">
         <label class="field"><span>Wait between retries (minutes)</span><input type="number" min="1" max="120" data-k="autoRetryMinutes"></label>
@@ -930,7 +930,7 @@ function openSettings (tab = 'general') {
       </div>`,
     security: `<h4>Safety</h4>
       <label class="check"><input type="checkbox" data-k="defenderScan"> Scan finished downloads with Microsoft Defender</label>
-      <p class="hint">Defender deals with anything it finds (quarantine) and OSDM tells you. Scanning big files takes a little while after they finish.</p>
+      <p class="hint">Defender deals with anything it finds (quarantine) and the app tells you. Scanning big files takes a little while after they finish.</p>
       <label class="check"><input type="checkbox" data-k="allowInsecure"> Accept invalid HTTPS certificates (not recommended)</label>`,
     sites: `<h4>Site rules</h4>
       <p class="hint">Defaults for downloads from a website and its subdomains. Leave a field empty to use the normal setting. Useful for servers that limit connections, or to send one site's files to their own folder.</p>
@@ -964,9 +964,9 @@ function openSettings (tab = 'general') {
       <label class="check"><input type="checkbox" data-k="torrentUtp"> Use µTP connections</label>
       <label class="check"><input type="checkbox" data-k="torrentUpnp"> Open the port on my router (UPnP / NAT-PMP)</label>
       <label class="check"><input type="checkbox" data-k="torrentExtraTrackers"> Add popular public trackers</label>
-      <p class="hint">Port, DHT, µTP and UPnP changes take effect after restarting OSDM.</p>`,
+      <p class="hint">Port, DHT, µTP and UPnP changes take effect after restarting the app.</p>`,
     media: `<h4>Video and audio sites</h4>
-      <p class="hint">OSDM uses <b>yt-dlp</b> for YouTube and over a thousand other sites. With <b>ffmpeg</b> installed it can merge the best video and audio and convert to MP3.</p>
+      <p class="hint">Video downloads use <b>yt-dlp</b> for YouTube and over a thousand other sites. With <b>ffmpeg</b> installed it can merge the best video and audio and convert to MP3.</p>
       <div class="probe" id="mStatus">Checking…</div>
       <div class="row" style="margin-bottom:12px"><button class="btn primary" id="mInstall">Install / update yt-dlp</button><button class="btn" id="mFfmpeg">Get ffmpeg…</button></div>
       <label class="check"><input type="checkbox" data-k="mediaAutoDetect"> Use the video downloader automatically for known video sites</label>
@@ -975,7 +975,7 @@ function openSettings (tab = 'general') {
       <label class="field"><span>yt-dlp path (optional)</span><input type="text" data-k="ytdlpPath"></label>
       <label class="field"><span>ffmpeg path (optional)</span><input type="text" data-k="ffmpegPath"></label>`,
     browser: `<h4>Browser integration</h4>
-      <p class="hint">Install the OSDM extension in Chrome, Edge, Brave or Opera to send downloads, links and videos to OSDM.</p>
+      <p class="hint">Install the browser extension in Chrome, Edge, Brave or Opera to send downloads, links and videos to this app.</p>
       <ol class="hint" style="padding-left:18px;line-height:1.7">
         <li>Open <code class="path">chrome://extensions</code> (or <code class="path">edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
         <li>Click <b>Load unpacked</b> and choose the extension folder: <button class="btn small" id="bFolder">Open extension folder</button></li>
@@ -995,13 +995,13 @@ function openSettings (tab = 'general') {
         <label class="field"><span>Stop at</span><input type="time" data-k="scheduler.stop"></label>
       </div>
       <div class="field"><span>Days</span><div class="days">${days.map((d, n) => `<label><input type="checkbox" data-day="${n}" ${s.scheduler.days.includes(n) ? 'checked' : ''}> ${d}</label>`).join('')}</div></div>`,
-    about: `<h4>About OSDM</h4>
-      <p>OSDM ${esc(state.version)} — Open Source Download Manager for Windows.</p>
+    about: `<h4>About Open Source Download Manager</h4>
+      <p>Version ${esc(state.version)} · OSDM for Windows. Free and open source (MIT).</p>
       <p class="hint">Multi-connection HTTP/HTTPS downloads with resume, BitTorrent and magnet links (WebTorrent), video sites (yt-dlp), scheduler, speed limits and browser integration.</p>
       <div class="probe" id="upStatus">Checking update status…</div>
       <div class="row" style="margin-bottom:10px"><button class="btn primary" id="upCheck">Check for updates</button><button class="btn" id="upAction" hidden></button></div>
       <label class="check"><input type="checkbox" data-k="autoCheckUpdates"> Check for updates automatically</label>
-      <label class="check"><input type="checkbox" data-k="autoDownloadUpdates"> Download updates in the background and install them when OSDM restarts</label>
+      <label class="check"><input type="checkbox" data-k="autoDownloadUpdates"> Download updates in the background and install them when the app restarts</label>
       <div class="row" style="margin-top:10px"><button class="btn" id="abLog">Open log file</button><button class="btn" id="abData">Open data folder</button><button class="btn" id="abExport">Export links…</button><button class="btn" id="abImport">Import links…</button></div>`
   }
   const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', security: 'Safety', sites: 'Site rules', torrents: 'BitTorrent', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
@@ -1079,13 +1079,13 @@ function renderUpdateStatus (pane, st) {
   action.hidden = true
   box.classList.toggle('err', st.state === 'error')
   const text = {
-    idle: `You have OSDM ${st.current}.`,
+    idle: `You have version ${st.current}.`,
     dev: 'Updates are only available in the installed app (this is a development build).',
     checking: 'Checking for updates…',
-    none: `OSDM ${st.current} is the latest version.`,
-    available: `OSDM ${st.version} is available (you have ${st.current}).`,
-    downloading: `Downloading OSDM ${st.version || ''}… ${st.percent || 0}%`,
-    downloaded: `OSDM ${st.version} is ready to install.`,
+    none: `Version ${st.current} is the latest version.`,
+    available: `Version ${st.version} is available (you have ${st.current}).`,
+    downloading: `Downloading version ${st.version || ''}… ${st.percent || 0}%`,
+    downloaded: `Version ${st.version} is ready to install.`,
     error: 'Could not check for updates: ' + (st.error || 'unknown error')
   }[st.state] || ''
   box.textContent = text
@@ -1275,7 +1275,7 @@ let announcedUpdate = null
 api.on('update-status', (st) => {
   if (st.state === 'downloaded' && announcedUpdate !== st.version) {
     announcedUpdate = st.version
-    toast(`OSDM ${st.version} is ready. Open Settings > About to restart and install it.`, 'ok')
+    toast(`Version ${st.version} is ready. Open Settings > About to restart and install it.`, 'ok')
   }
 })
 

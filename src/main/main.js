@@ -25,6 +25,9 @@ app.setAppUserModelId('org.osdm.app')
 // Portable build keeps its data next to the executable.
 if (process.env.PORTABLE_EXECUTABLE_DIR) {
   app.setPath('userData', path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'OSDM-data'))
+} else {
+  // Keep using %APPDATA%\OSDM: the data folder must not follow the display name.
+  app.setPath('userData', path.join(app.getPath('appData'), 'OSDM'))
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -150,7 +153,7 @@ nativeTheme.on('updated', () => {
 function createTray () {
   const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })
   tray = new Tray(img)
-  tray.setToolTip('OSDM')
+  tray.setToolTip('Open Source Download Manager')
   tray.on('click', showWindow)
   updateTrayMenu()
 }
@@ -159,7 +162,7 @@ function updateTrayMenu () {
   if (!tray) return
   const s = manager.settings
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open OSDM', click: showWindow },
+    { label: 'Open Open Source Download Manager', click: showWindow },
     { label: 'Add URL…', click: () => { showWindow(); send('prompt-add', {}) } },
     { type: 'separator' },
     { label: 'Resume all', click: () => manager.resumeAll() },
@@ -231,7 +234,7 @@ manager.on('queue-finished', () => {
   if (action === 'quit') { quitting = true; app.quit() }
   if (action === 'shutdown') {
     notify('All downloads finished', 'Windows will shut down in 60 seconds. Run "shutdown /a" to cancel.')
-    execFile('shutdown', ['/s', '/t', '60', '/c', 'OSDM: all downloads finished'], { windowsHide: true })
+    execFile('shutdown', ['/s', '/t', '60', '/c', 'Open Source Download Manager: all downloads finished'], { windowsHide: true })
   }
   if (action === 'sleep') {
     execFile('powershell', ['-NoProfile', '-Command', "Add-Type -Assembly System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"], { windowsHide: true })
@@ -261,7 +264,7 @@ manager.on('state', (state) => {
     else if (active > 0) win.setProgressBar(2, { mode: 'indeterminate' })
     else win.setProgressBar(-1)
   }
-  if (tray) tray.setToolTip(active ? `OSDM — ${active} active\n↓ ${fmtSpeed(down)}  ↑ ${fmtSpeed(up)}` : 'OSDM')
+  if (tray) tray.setToolTip(active ? `Open Source Download Manager — ${active} active\n↓ ${fmtSpeed(down)}  ↑ ${fmtSpeed(up)}` : 'Open Source Download Manager')
   const busy = active > 0
   if (busy && manager.settings.preventSleep && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension')
   if ((!busy || !manager.settings.preventSleep) && sleepBlocker !== null) { powerSaveBlocker.stop(sleepBlocker); sleepBlocker = null }

@@ -19,12 +19,12 @@
   </style>
 </head>
 <body>
-  <header><img src="icons/icon32.png" alt=""> OSDM <span class="status" id="status">Offline</span></header>
+  <header><img src="icons/icon32.png" alt=""> Open Source DM <span class="status" id="status">Offline</span></header>
   <main>
-    <label><input type="checkbox" id="enabled"> Send browser downloads to OSDM</label>
+    <label><input type="checkbox" id="enabled"> Send browser downloads to the app</label>
     <label class="f">Ignore files smaller than (KB)<input type="number" id="minSizeKB" min="0"></label>
     <label class="f">Never take these extensions (e.g. jpg, png)<input type="text" id="skipExt"></label>
-    <label class="f">OSDM port<input type="number" id="port" min="1024" max="65535"></label>
+    <label class="f">App port<input type="number" id="port" min="1024" max="65535"></label>
     <button class="primary" id="sendPage">Download video on this page</button>
     <button id="sendLinks">Download all links on this page</button>
     <div id="msg"></div>

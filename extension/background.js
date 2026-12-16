@@ -43,7 +43,7 @@ async function sendToOsdm (payload) {
 }
 
 function notifyError (message) {
-  chrome.notifications.create({ type: 'basic', iconUrl: 'icons/icon48.png', title: 'OSDM', message })
+  chrome.notifications.create({ type: 'basic', iconUrl: 'icons/icon48.png', title: 'Open Source Download Manager', message })
 }
 
 // ---------- download interception ----------

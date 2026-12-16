@@ -46,13 +46,13 @@ export class Updater {
     autoUpdater.on('checking-for-update', () => this.set({ state: 'checking' }))
     autoUpdater.on('update-available', (info) => {
       this.set({ state: 'available', version: info.version, notes: typeof info.releaseNotes === 'string' ? info.releaseNotes : '' })
-      if (!autoUpdater.autoDownload) this.notify?.('Update available', `OSDM ${info.version} is available. Open Settings > About to install it.`)
+      if (!autoUpdater.autoDownload) this.notify?.('Update available', `Version ${info.version} is available. Open Settings > About to install it.`)
     })
     autoUpdater.on('update-not-available', () => this.set({ state: 'none' }))
     autoUpdater.on('download-progress', (p) => this.set({ state: 'downloading', percent: Math.round(p.percent) }))
     autoUpdater.on('update-downloaded', (info) => {
       this.set({ state: 'downloaded', version: info.version })
-      this.notify?.('Update ready', `OSDM ${info.version} will be installed when you restart OSDM.`)
+      this.notify?.('Update ready', `Version ${info.version} will be installed when you restart the app.`)
     })
     autoUpdater.on('error', (err) => this.set({ state: 'error', error: err?.message || String(err) }))
   }
@@ -102,7 +102,7 @@ export class Updater {
       const rel = JSON.parse(body)
       if (newer(rel.tag_name, app.getVersion())) {
         this.set({ state: 'available', version: rel.tag_name.replace(/^v/, ''), url: rel.html_url })
-        if (!manual) this.notify?.('Update available', `OSDM ${rel.tag_name} is available. Download it from the releases page.`)
+        if (!manual) this.notify?.('Update available', `Version ${rel.tag_name.replace(/^v/, '')} is available. Download it from the releases page.`)
       } else this.set({ state: 'none' })
     } catch (err) {
       this.set({ state: 'error', error: err.message })
