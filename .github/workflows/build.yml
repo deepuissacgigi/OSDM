@@ -13,6 +13,8 @@ jobs:
     runs-on: windows-latest
     env:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+      WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,6 +64,21 @@ jobs:
         run: |
           node scripts/build-extension.js
           gh release upload "$GITHUB_REF_NAME" dist/extension/*.zip --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Firefox only installs add-ons signed by Mozilla. With the AMO API keys set,
+      # sign this version for self-distribution and attach the .xpi to the release.
+      # (Skip this by setting the repository variable FIREFOX_SELF_SIGN to "false"
+      # once the add-on is listed on addons.mozilla.org: a version number can be
+      # signed only once.)
+      - name: Sign Firefox add-on
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.WEB_EXT_API_KEY != '' && vars.FIREFOX_SELF_SIGN != 'false' }}
+        shell: bash
+        run: |
+          npx --yes web-ext@8 sign -s dist/extension/firefox --channel unlisted --artifacts-dir dist/extension/signed
+          for f in dist/extension/signed/*.xpi; do mv "$f" "dist/extension/osdm-extension-firefox-${GITHUB_REF_NAME#v}.xpi"; done
+          gh release upload "$GITHUB_REF_NAME" dist/extension/*.xpi --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

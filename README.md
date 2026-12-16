@@ -74,7 +74,7 @@ scoop install osdm/osdm
 ### Browser extension
 - **From the stores** (once listed): Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons. See [docs/STORES.md](docs/STORES.md).
 - **By hand, Chrome / Edge / Brave:** in the app open **Settings → Browser → Open extension folder**, then go to `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and choose that folder.
-- **By hand, Firefox:** run `npm run extension`, open `about:debugging` → This Firefox → **Load Temporary Add-on**, and pick `dist/extension/firefox/manifest.json` (temporary add-ons are removed when Firefox closes).
+- **Firefox:** Firefox only installs add-ons signed by Mozilla; an unsigned file gives "This add-on could not be verified". Install the signed `osdm-extension-firefox-<version>.xpi` from the release (drag it onto a Firefox window), or sign one yourself with `npm run sign-firefox` (see [docs/STORES.md](docs/STORES.md#firefox-signing)). For a quick test without signing: `about:debugging` → This Firefox → **Load Temporary Add-on** → `dist/extension/firefox/manifest.json` (removed when Firefox closes).
 
 ## Keyboard shortcuts
 

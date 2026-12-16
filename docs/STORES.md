@@ -14,6 +14,23 @@ This creates, in `dist/extension/`:
 | `osdm-extension-firefox-<version>.zip` | Firefox Add-ons (addons.mozilla.org) |
 | `firefox/` (folder) | Testing in Firefox: `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json` |
 
+## Firefox signing
+
+Release versions of Firefox refuse any add-on Mozilla hasn't signed ("This add-on could not be verified for use in Firefox"). Signing is free and automatic, and does not need a store listing:
+
+1. Sign in at https://addons.mozilla.org/developers/ with a Mozilla account.
+2. Open **Tools → Manage API Keys** and generate credentials (a *JWT issuer* and a *JWT secret*).
+3. Sign on your PC:
+
+   ```powershell
+   $env:WEB_EXT_API_KEY = "<JWT issuer>"; $env:WEB_EXT_API_SECRET = "<JWT secret>"; npm run sign-firefox
+   ```
+
+   The signed `.xpi` appears in `dist/extension/` after a few minutes. Drag it onto a Firefox window to install it permanently.
+4. To sign on every release instead, add the two values as repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. The release workflow then attaches the signed `.xpi` to each GitHub release.
+
+Each version number can be signed only once. When you list the add-on on addons.mozilla.org, set the repository variable `FIREFOX_SELF_SIGN` to `false` so releases stop self-signing and the store copy takes over.
+
 ## First submission (once per store, by hand)
 
 | Store | Account | Cost | Review time |

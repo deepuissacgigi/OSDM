@@ -13,6 +13,7 @@
     "dev": "electron . --dev",
     "test": "node --test \"test/*.test.js\"",
     "extension": "node scripts/build-extension.js",
+    "sign-firefox": "node scripts/build-extension.js && npx --yes web-ext@8 sign -s dist/extension/firefox --channel unlisted --artifacts-dir dist/extension",
     "manifests": "node scripts/make-manifests.js",
     "icons": "node scripts/make-icon.js",
     "pack": "npm run icons && electron-builder --dir --publish never",
