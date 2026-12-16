@@ -55,6 +55,7 @@ const progressOf = (i) => (i.status === 'completed' || i.status === 'seeding' ? 
 // ---------------- theme ----------------
 
 function applyTheme (darkFromSystem) {
+  document.body.classList.toggle('compact', state.settings.density === 'compact')
   const t = state.settings.theme || 'system'
   const dark = t === 'dark' || (t === 'system' && darkFromSystem)
   document.documentElement.classList.toggle('dark', dark)
@@ -112,13 +113,20 @@ function buildRow (i) {
   const tr = document.createElement('tr')
   tr.dataset.id = i.id
   tr.innerHTML = `
-    <td><div class="name">${icon('cat-' + (i.category || 'Other'), i.category || 'Other')}<span class="fn"></span></div></td>
-    <td class="num size"></td>
-    <td><div class="prog"><div class="bar"><div></div></div><small></small></div></td>
-    <td class="num speed"></td>
-    <td class="num eta"></td>
-    <td><span class="badge"></span></td>
-    <td class="num added"></td>`
+    <td data-col="name"><div class="name">${icon('cat-' + (i.category || 'Other'), i.category || 'Other')}<span class="fn"></span><span class="row-actions"></span></div></td>
+    <td data-col="size" class="num size"></td>
+    <td data-col="progress"><div class="prog"><div class="bar"><div></div></div><small></small></div></td>
+    <td data-col="speed" class="num speed"></td>
+    <td data-col="eta" class="num eta"></td>
+    <td data-col="status"><span class="badge"></span></td>
+    <td data-col="added" class="num added"></td>`
+  applyColumnVisibility(tr)
+  tr.querySelector('.row-actions').addEventListener('mousedown', (e) => e.stopPropagation())
+  tr.querySelector('.row-actions').addEventListener('dblclick', (e) => e.stopPropagation())
+  tr.querySelector('.row-actions').addEventListener('click', (e) => {
+    const b = e.target.closest('button')
+    if (b) rowAction(i.id, b.dataset.act)
+  })
   tr.addEventListener('mousedown', (e) => onRowMouseDown(e, i.id))
   tr.addEventListener('dblclick', () => onRowDblClick(i.id))
   tr.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!state.selected.has(i.id)) selectOnly(i.id); showContextMenu(e.clientX, e.clientY) })
@@ -144,11 +152,161 @@ function updateRow (tr, i) {
   let label = STATUS_LABEL[i.status] || i.status
   if (i.status === 'downloading' && i.type === 'torrent') label += ` (${i.peers} peers)`
   else if (i.status === 'downloading' && i.connections > 1) label += ` ×${i.connections}`
+  else if (i.status === 'error' && i.retryable && state.settings.autoRetry && i.autoRetries < (state.settings.autoRetryMax ?? 5)) label = 'Failed · will retry'
+  else if (i.status === 'completed' && i.scan === 'scanning') label = 'Scanning…'
+  else if (i.status === 'completed' && i.scan === 'threat') label = 'Threat found'
   if (badge.textContent !== label) badge.textContent = label
-  badge.className = 'badge ' + i.status
+  badge.className = 'badge ' + (i.scan === 'threat' ? 'error' : i.status)
+  const actKey = i.status + '|' + (i.type === 'torrent')
+  const actions = tr.querySelector('.row-actions')
+  if (actions.dataset.key !== actKey) {
+    actions.dataset.key = actKey
+    const btn = (act, ic, title) => `<button data-act="${act}" title="${title}">${icon(ic)}</button>`
+    let html = ''
+    if (ACTIVE.has(i.status) || i.status === 'queued' || i.status === 'seeding') html += btn('pause', 'pause', i.status === 'seeding' ? 'Stop seeding' : 'Pause')
+    else if (['paused', 'error', 'scheduled'].includes(i.status)) html += btn('resume', 'play', 'Resume')
+    if (i.status === 'completed' || i.status === 'seeding') html += btn('open', 'file', 'Open')
+    if (i.status === 'awaiting-selection') html += btn('files', 'list', 'Choose files')
+    html += btn('folder', 'folder', 'Show in folder')
+    actions.innerHTML = html
+  }
   set('.added', fmtDate(i.addedAt))
   tr.dataset.status = i.status
   tr.classList.toggle('sel', state.selected.has(i.id))
+}
+
+// ---------------- columns ----------------
+
+const COL_DEFAULT = { size: 90, progress: 170, speed: 96, eta: 84, status: 160, added: 96 }
+const COL_NAMES = { size: 'Size', progress: 'Progress', speed: 'Speed', eta: 'Time left', status: 'Status', added: 'Added' }
+let colPrefs = {}
+try { colPrefs = JSON.parse(localStorage.getItem('osdm.columns') || '{}') } catch { colPrefs = {} }
+colPrefs.widths ||= {}
+colPrefs.hidden ||= []
+let justResized = false
+
+const saveColumns = () => localStorage.setItem('osdm.columns', JSON.stringify(colPrefs))
+
+function applyColumnVisibility (tr) {
+  const hidden = new Set(colPrefs.hidden)
+  tr.querySelectorAll('td[data-col]').forEach((td) => td.classList.toggle('col-hidden', hidden.has(td.dataset.col)))
+}
+
+function applyColumns () {
+  const hidden = new Set(colPrefs.hidden)
+  for (const th of $$('.list th[data-col]')) {
+    const key = th.dataset.col
+    if (key === 'name') continue
+    th.style.width = (colPrefs.widths[key] || COL_DEFAULT[key]) + 'px'
+    th.classList.toggle('col-hidden', hidden.has(key))
+  }
+  for (const tr of rowEls.values()) applyColumnVisibility(tr)
+}
+
+function setupColumnResizing () {
+  for (const grip of $$('.list th .grip')) {
+    grip.addEventListener('click', (e) => e.stopPropagation())
+    grip.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const th = grip.parentElement
+      const key = th.dataset.col
+      const startX = e.clientX
+      const startW = th.getBoundingClientRect().width
+      document.body.classList.add('resizing')
+      const move = (ev) => {
+        // The grip sits on the column's left edge: dragging left widens it.
+        const w = Math.max(48, Math.min(600, Math.round(startW - (ev.clientX - startX))))
+        th.style.width = w + 'px'
+        colPrefs.widths[key] = w
+      }
+      const up = () => {
+        document.body.classList.remove('resizing')
+        window.removeEventListener('mousemove', move)
+        window.removeEventListener('mouseup', up)
+        justResized = true
+        setTimeout(() => { justResized = false }, 50)
+        saveColumns()
+      }
+      window.addEventListener('mousemove', move)
+      window.addEventListener('mouseup', up)
+    })
+  }
+  $('.list thead').addEventListener('contextmenu', (e) => {
+    e.preventDefault()
+    const entries = Object.keys(COL_NAMES).map((key) => ({
+      label: COL_NAMES[key],
+      icon: colPrefs.hidden.includes(key) ? 'x' : 'check',
+      run: () => {
+        colPrefs.hidden = colPrefs.hidden.includes(key) ? colPrefs.hidden.filter((k) => k !== key) : [...colPrefs.hidden, key]
+        saveColumns()
+        applyColumns()
+      }
+    }))
+    entries.push('-', { label: 'Reset columns', icon: 'refresh', run: () => { colPrefs = { widths: {}, hidden: [] }; saveColumns(); applyColumns() } })
+    openMenu(e.clientX, e.clientY, entries)
+  })
+}
+
+// ---------------- speed graph & disk space ----------------
+
+const SPEED_SAMPLES = 240 // 2 minutes at 2 samples per second
+
+function pushSpeedSample (totals) {
+  state.speedHistory ||= []
+  state.speedHistory.push([totals.down || 0, totals.up || 0])
+  if (state.speedHistory.length > SPEED_SAMPLES) state.speedHistory.splice(0, state.speedHistory.length - SPEED_SAMPLES)
+  drawSpeedGraph()
+}
+
+function drawSpeedGraph () {
+  const c = $('#speedGraph')
+  if (!c) return
+  const dpr = devicePixelRatio || 1
+  const w = c.clientWidth * dpr
+  const h = c.clientHeight * dpr
+  if (c.width !== w) c.width = w
+  if (c.height !== h) c.height = h
+  const ctx = c.getContext('2d')
+  ctx.clearRect(0, 0, w, h)
+  const data = state.speedHistory || []
+  if (data.length < 2) return
+  const max = Math.max(1, ...data.map(([d, u]) => Math.max(d, u)))
+  const css = getComputedStyle(document.documentElement)
+  const x = (n) => w - ((data.length - 1 - n) / (SPEED_SAMPLES - 1)) * w
+  const y = (v) => h - 2 * dpr - (v / max) * (h - 4 * dpr)
+  const line = (idx, color, fill) => {
+    ctx.beginPath()
+    data.forEach((p, n) => (n ? ctx.lineTo(x(n), y(p[idx])) : ctx.moveTo(x(n), y(p[idx]))))
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1.5 * dpr
+    ctx.stroke()
+    if (fill) {
+      ctx.lineTo(x(data.length - 1), h)
+      ctx.lineTo(x(0), h)
+      ctx.closePath()
+      ctx.globalAlpha = 0.18
+      ctx.fillStyle = color
+      ctx.fill()
+      ctx.globalAlpha = 1
+    }
+  }
+  line(1, css.getPropertyValue('--seed').trim(), false)
+  line(0, css.getPropertyValue('--accent').trim(), true)
+  c.title = 'Download speed, last 2 minutes (peak ' + fmtBytes(max) + '/s)'
+}
+
+async function refreshDiskSpace () {
+  const free = await api.invoke('free-space')
+  $('#sDisk').textContent = free != null ? fmtBytes(free) + ' free' : ''
+}
+
+function rowAction (id, act) {
+  if (act === 'pause') api.invoke('pause', [id])
+  else if (act === 'resume') api.invoke('resume', [id])
+  else if (act === 'open') api.invoke('open-file', id).then((e) => e && toast(e, 'err'))
+  else if (act === 'folder') api.invoke('open-folder', id)
+  else if (act === 'files') openTorrentFilesFor(id)
 }
 
 function render () {
@@ -161,12 +319,18 @@ function render () {
   let prev = null
   for (const i of list) {
     let tr = rowEls.get(i.id)
-    if (!tr) { tr = buildRow(i); rowEls.set(i.id, tr) }
-    updateRow(tr, i)
+    const fresh = !tr
+    if (fresh) { tr = buildRow(i); rowEls.set(i.id, tr) }
+    if (fresh || !dirtyRows || dirtyRows.has(i.id)) {
+      updateRow(tr, i)
+      dirtyRows?.delete(i.id)
+    }
     const expected = prev ? prev.nextSibling : tbody.firstChild
     if (expected !== tr) tbody.insertBefore(tr, expected)
     prev = tr
   }
+  // Rows hidden by the filter stay dirty until they are shown again.
+  if (!dirtyRows) dirtyRows = new Set(state.items.filter((x) => !ids.has(x.id)).map((x) => x.id))
   $('#empty').hidden = list.length > 0
   for (const id of [...state.selected]) if (!state.byId.has(id)) state.selected.delete(id)
   renderCounts()
@@ -303,6 +467,8 @@ function detailGeneral (body, d) {
   ]
   if (d.type === 'torrent') rows.push(['Uploaded', fmtBytes(d.uploaded)], ['Ratio', (d.ratio || 0).toFixed(2)], ['Peers', String(d.peers)], ['Upload speed', fmtSpeed(d.uploadSpeed) || '—'])
   rows.push(['Added', d.addedAt ? new Date(d.addedAt).toLocaleString() : '—'], ['Completed', d.completedAt ? new Date(d.completedAt).toLocaleString() : '—'])
+  if (d.scan) rows.push(['Virus scan', { scanning: 'Scanning…', clean: 'No threats found', threat: d.scanDetail || 'Threat found', unavailable: 'Defender not available', failed: 'Scan failed' }[d.scan] || d.scan])
+  if (d.autoRetries) rows.push(['Automatic retries', String(d.autoRetries)])
   let html = '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')
   html += `<dt>Save to</dt><dd class="wrap"><code class="path">${esc(d.path || d.dir || '—')}</code></dd>`
   html += `<dt>Address</dt><dd class="wrap"><code class="path">${esc(d.url)}</code></dd>`
@@ -490,6 +656,7 @@ function openAddDialog (prefill = {}) {
           <div class="field"><span>&nbsp;</span><label class="check"><input type="checkbox" id="aSubs"> Subtitles</label></div>
         </div>
       </div>
+      <label class="check"><input type="checkbox" id="aOpen"> Open the file when it finishes</label>
       <label class="check"><input type="checkbox" id="aMedia"> Use the video downloader (for YouTube and other video sites)</label>
       <details class="adv"><summary>Advanced: checksum, referrer, cookies, login</summary>
         <div class="row">
@@ -573,7 +740,9 @@ function openAddDialog (prefill = {}) {
       torrentPath: extra.torrentPath || null,
       dir: $('#aDir', el).value.trim() || null,
       filename: $('#aName', el).value.trim() || null,
-      connections: Number($('#aConns', el).value) || null,
+      // Only an explicit change overrides site rules and the global setting.
+      connections: Number($('#aConns', el).value) !== s.connections ? Number($('#aConns', el).value) || null : null,
+      openWhenDone: $('#aOpen', el).checked,
       referer: $('#aRef', el).value.trim() || null,
       cookies: $('#aCookies', el).value.trim() || null,
       speedLimit: Number($('#aLimit', el).value || 0) * 1024,
@@ -650,6 +819,66 @@ async function openTorrentFilesFor (id) {
   openSelectFiles({ id, name: d.filename, files: d.files, size: d.totalSize })
 }
 
+function setupRulesPane (pane, s) {
+  s.siteRules = (s.siteRules || []).map((r) => ({ ...r }))
+  const body = $('#ruleRows', pane)
+  const draw = () => {
+    body.innerHTML = s.siteRules.map((r, n) => `<tr data-n="${n}">
+      <td><input type="text" data-f="host" value="${esc(r.host || '')}" placeholder="example.com"></td>
+      <td><input type="number" min="1" max="32" data-f="connections" value="${r.connections || ''}"></td>
+      <td><input type="number" min="0" data-f="speedLimit" value="${r.speedLimit ? Math.round(r.speedLimit / 1024) : ''}"></td>
+      <td><div class="row"><input type="text" data-f="dir" value="${esc(r.dir || '')}" style="flex:1"><button class="btn small" data-browse-rule="${n}">…</button></div></td>
+      <td><button class="icon-btn" data-del="${n}" title="Remove rule">${icon('trash')}</button></td></tr>`).join('') ||
+      '<tr><td colspan="5" class="muted" style="padding:8px 6px">No rules yet.</td></tr>'
+    body.querySelectorAll('input').forEach((inp) => inp.addEventListener('change', () => {
+      const r = s.siteRules[Number(inp.closest('tr').dataset.n)]
+      const f = inp.dataset.f
+      if (f === 'connections') r.connections = Number(inp.value) || null
+      else if (f === 'speedLimit') r.speedLimit = Number(inp.value) * 1024 || 0
+      else r[f] = inp.value.trim()
+    }))
+    body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { s.siteRules.splice(Number(b.dataset.del), 1); draw() } })
+    body.querySelectorAll('[data-browse-rule]').forEach((b) => {
+      b.onclick = async () => {
+        const r = s.siteRules[Number(b.dataset.browseRule)]
+        const dir = await api.invoke('choose-folder', r.dir)
+        if (dir) { r.dir = dir; draw() }
+      }
+    })
+  }
+  $('#ruleAdd', pane).onclick = () => { s.siteRules.push({ host: '', connections: null, speedLimit: 0, dir: '' }); draw(); body.querySelector('tr:last-child input')?.focus() }
+  draw()
+}
+
+// ---- Welcome (first run) ----
+
+function openWelcome () {
+  const { el, close } = openModal(`
+    <div class="body welcome">
+      <svg viewBox="0 0 24 24" class="logo-big"><rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent)"/><path d="M12 6v8m0 0-3.5-3.5M12 14l3.5-3.5M7.5 17.5h9" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h2>Welcome to OSDM</h2>
+      <p>Three optional steps to get the most out of it. You can change all of this later in Settings.</p>
+      <div class="steps">
+        <div class="step">${icon('folder')}<div><b>Download folder</b><small id="wDir">${esc(state.settings.downloadDir)}</small></div><button class="btn small" id="wDirBtn">Change…</button></div>
+        <div class="step">${icon('link')}<div><b>Browser extension</b><small>Send downloads and videos from Chrome or Edge to OSDM.</small></div><button class="btn small" id="wExt">Set up…</button></div>
+        <div class="step">${icon('video')}<div><b>Video sites</b><small>Install yt-dlp to download from YouTube and 1000+ sites.</small></div><button class="btn small" id="wMedia">Install</button></div>
+      </div>
+    </div>
+    <footer><div class="grow"></div><button class="btn primary" id="wDone" autofocus>Start using OSDM</button></footer>`, { onClose: () => api.invoke('settings', { welcomeDone: true }) })
+  $('#wDirBtn', el).onclick = async () => {
+    const dir = await api.invoke('choose-folder', state.settings.downloadDir)
+    if (dir) { state.settings = await api.invoke('settings', { downloadDir: dir }); $('#wDir', el).textContent = dir; refreshDiskSpace() }
+  }
+  $('#wExt', el).onclick = () => { close(); openSettings('browser') }
+  $('#wMedia', el).onclick = async () => {
+    const b = $('#wMedia', el)
+    b.disabled = true
+    b.textContent = 'Installing…'
+    try { await api.invoke('media-install'); b.textContent = 'Installed' } catch (e) { b.textContent = 'Failed'; toast('Could not install yt-dlp: ' + e.message, 'err') }
+  }
+  $('#wDone', el).onclick = close
+}
+
 // ---- Delete ----
 
 function confirmDelete () {
@@ -681,7 +910,8 @@ function openSettings (tab = 'general') {
       <label class="check"><input type="checkbox" data-k="notifications"> Show notifications</label>
       <label class="check"><input type="checkbox" data-k="clipboardMonitor"> Watch the clipboard for download links</label>
       <label class="check"><input type="checkbox" data-k="preventSleep"> Keep the PC awake while downloading</label>
-      <label class="check"><input type="checkbox" data-k="confirmDelete"> Ask before deleting downloads</label>`,
+      <label class="check"><input type="checkbox" data-k="confirmDelete"> Ask before deleting downloads</label>
+      <label class="field" style="margin-top:10px"><span>List density</span><select data-k="density"><option value="comfortable">Comfortable</option><option value="compact">Compact (more rows on screen)</option></select></label>`,
     downloads: `<h4>Downloads</h4>
       <label class="field"><span>Default download folder</span><div class="row"><input type="text" data-k="downloadDir" style="flex:1"><button class="btn" data-browse="downloadDir">Browse…</button></div></label>
       <label class="check"><input type="checkbox" data-k="useCategoryFolders"> Sort into sub-folders by category (Video, Music, Programs…)</label>
@@ -692,7 +922,20 @@ function openSettings (tab = 'general') {
       <label class="field"><span>When a file with the same name exists</span><select data-k="onConflict"><option value="rename">Add a number to the new file</option><option value="overwrite">Overwrite it</option></select></label>
       <label class="check"><input type="checkbox" data-k="autoStart"> Start new downloads right away</label>
       <label class="check"><input type="checkbox" data-k="resumeOnStartup"> Resume unfinished downloads when OSDM starts</label>
-      <label class="field"><span>When all downloads finish (one time)</span><select data-k="afterQueue"><option value="none">Do nothing</option><option value="quit">Quit OSDM</option><option value="sleep">Sleep</option><option value="hibernate">Hibernate</option><option value="shutdown">Shut down</option></select></label>`,
+      <label class="field"><span>When all downloads finish (one time)</span><select data-k="afterQueue"><option value="none">Do nothing</option><option value="quit">Quit OSDM</option><option value="sleep">Sleep</option><option value="hibernate">Hibernate</option><option value="shutdown">Shut down</option></select></label>
+      <label class="check"><input type="checkbox" data-k="autoRetry"> Retry failed downloads automatically (and as soon as the network comes back)</label>
+      <div class="row">
+        <label class="field"><span>Wait between retries (minutes)</span><input type="number" min="1" max="120" data-k="autoRetryMinutes"></label>
+        <label class="field"><span>Give up after (attempts)</span><input type="number" min="1" max="50" data-k="autoRetryMax"></label>
+      </div>`,
+    security: `<h4>Safety</h4>
+      <label class="check"><input type="checkbox" data-k="defenderScan"> Scan finished downloads with Microsoft Defender</label>
+      <p class="hint">Defender deals with anything it finds (quarantine) and OSDM tells you. Scanning big files takes a little while after they finish.</p>
+      <label class="check"><input type="checkbox" data-k="allowInsecure"> Accept invalid HTTPS certificates (not recommended)</label>`,
+    sites: `<h4>Site rules</h4>
+      <p class="hint">Defaults for downloads from a website and its subdomains. Leave a field empty to use the normal setting. Useful for servers that limit connections, or to send one site's files to their own folder.</p>
+      <table class="rules"><thead><tr><th>Website (e.g. example.com)</th><th style="width:90px">Connections</th><th style="width:110px">Limit (KB/s)</th><th>Folder</th><th></th></tr></thead><tbody id="ruleRows"></tbody></table>
+      <button class="btn small" id="ruleAdd">Add rule</button>`,
     connection: `<h4>Connection</h4>
       <div class="row">
         <label class="field"><span>Speed limit (KB/s, 0 = none)</span><input type="number" min="0" data-k="speedLimit" data-kb></label>
@@ -704,8 +947,7 @@ function openSettings (tab = 'general') {
       </div>
       <label class="check"><input type="checkbox" data-k="proxyEnabled"> Use an HTTP proxy</label>
       <label class="field"><span>Proxy (host:port or http://user:pass@host:port)</span><input type="text" data-k="proxy" placeholder="127.0.0.1:8080"></label>
-      <label class="field"><span>Custom user agent (leave empty for default)</span><input type="text" data-k="userAgent"></label>
-      <label class="check"><input type="checkbox" data-k="allowInsecure"> Accept invalid HTTPS certificates (not recommended)</label>`,
+      <label class="field"><span>Custom user agent (leave empty for default)</span><input type="text" data-k="userAgent"></label>`,
     torrents: `<h4>BitTorrent</h4>
       <label class="field"><span>Folder for torrents (empty = Downloads\\Torrents)</span><div class="row"><input type="text" data-k="torrentDir" style="flex:1"><button class="btn" data-browse="torrentDir">Browse…</button></div></label>
       <div class="row">
@@ -762,7 +1004,7 @@ function openSettings (tab = 'general') {
       <label class="check"><input type="checkbox" data-k="autoDownloadUpdates"> Download updates in the background and install them when OSDM restarts</label>
       <div class="row" style="margin-top:10px"><button class="btn" id="abLog">Open log file</button><button class="btn" id="abData">Open data folder</button><button class="btn" id="abExport">Export links…</button><button class="btn" id="abImport">Import links…</button></div>`
   }
-  const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', torrents: 'BitTorrent', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
+  const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', security: 'Safety', sites: 'Site rules', torrents: 'BitTorrent', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
   const { el, close } = openModal(`
     <header><h3>Settings</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
     <div class="body"><div class="settings">
@@ -801,6 +1043,7 @@ function openSettings (tab = 'general') {
       }
     }
     if (name === 'media') setupMediaPane(pane)
+    if (name === 'sites') setupRulesPane(pane, s)
     if (name === 'browser') {
       $('#bFolder', pane).onclick = () => api.invoke('show-extension-folder')
       $('#bStatus', pane).textContent = state.integrationOk ? `listening on 127.0.0.1:${state.settings.browserPort}` : 'not running (port busy or turned off)'
@@ -820,6 +1063,7 @@ function openSettings (tab = 'general') {
   show(tab)
   $('#setSave', el).onclick = async () => {
     const { windowBounds, ...patch } = s
+    patch.siteRules = (s.siteRules || []).filter((r) => r.host && r.host.trim()).map((r) => ({ ...r, host: r.host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') }))
     state.settings = await api.invoke('settings', patch)
     applyTheme(systemDark)
     renderStatusBar()
@@ -918,6 +1162,7 @@ $$('#sidebar a').forEach((a) => a.addEventListener('click', () => {
 }))
 
 $$('.list th').forEach((th) => th.addEventListener('click', () => {
+  if (justResized) return
   const key = th.dataset.sort
   state.sort = { key, desc: state.sort.key === key ? !state.sort.desc : key !== 'filename' }
   $$('.list th').forEach((x) => x.classList.remove('sorted', 'desc'))
@@ -990,11 +1235,35 @@ window.addEventListener('drop', async (e) => {
 
 // ---------------- events from main ----------------
 
-function applyState ({ items, totals }) {
-  state.items = items
-  state.byId = new Map(items.map((i) => [i.id, i]))
-  state.totals = totals
-  render()
+// Rows whose data changed since the last paint; null means "repaint all".
+let dirtyRows = null
+let renderQueued = false
+
+function scheduleRender () {
+  if (renderQueued) return
+  renderQueued = true
+  requestAnimationFrame(() => {
+    renderQueued = false
+    render()
+  })
+}
+
+function applyState (msg) {
+  if (msg.full !== false) {
+    state.items = msg.items
+    state.byId = new Map(msg.items.map((i) => [i.id, i]))
+    dirtyRows = null
+  } else {
+    for (const id of msg.removed) state.byId.delete(id)
+    for (const item of msg.changed) {
+      state.byId.set(item.id, item)
+      if (dirtyRows) dirtyRows.add(item.id)
+    }
+    state.items = [...state.byId.values()]
+  }
+  state.totals = msg.totals
+  pushSpeedSample(msg.totals)
+  scheduleRender()
 }
 
 api.on('state', applyState)
@@ -1014,12 +1283,19 @@ async function init () {
   const r = await api.invoke('init')
   state.settings = r.settings
   state.version = r.version
+  state.speedHistory = r.speedHistory || []
   state.integrationOk = r.integrationOk
   systemDark = r.dark
   applyTheme(systemDark)
   $('#sIntegration').textContent = r.integrationOk ? 'Browser integration on' : ''
   $(`.list th[data-sort="addedAt"]`).classList.add('sorted', 'desc')
   applyState(r)
+  applyColumns()
+  setupColumnResizing()
+  drawSpeedGraph()
+  refreshDiskSpace()
+  setInterval(refreshDiskSpace, 15000)
+  if (!state.settings.welcomeDone) openWelcome()
   clearInterval(detailsTimer)
   detailsTimer = setInterval(() => { if (!$('#details').hidden) refreshDetails(false) }, 1000)
 }

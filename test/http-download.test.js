@@ -180,3 +180,9 @@ test('helpers', () => {
   assert.equal(sanitizeFilename('con'), '_con')
   assert.equal(sanitizeFilename('a:b?.txt'), 'a_b_.txt')
 })
+
+test('refuses to start when the disk is too small', async () => {
+  const { ensureSpace } = await import('../src/main/engine/util.js')
+  await assert.rejects(ensureSpace(os.tmpdir(), 1e18), /Not enough disk space/)
+  await ensureSpace(os.tmpdir(), 1024)
+})

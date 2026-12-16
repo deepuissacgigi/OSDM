@@ -262,6 +262,7 @@ export class MediaDownload extends EventEmitter {
         } else {
           item.status = 'error'
           item.error = lastErr || `yt-dlp exited with code ${code}`
+          item.retryable = /timed out|connection|network|temporar|HTTP Error 5\d\d|getaddrinfo/i.test(item.error)
           this.emit('update')
           this.emit('failed', new Error(item.error))
         }

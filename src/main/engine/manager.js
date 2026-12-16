@@ -53,6 +53,13 @@ export function defaultSettings (downloadDir) {
     browserPort: 17788,
     notifications: true,
     autoCheckUpdates: true,
+    autoRetry: true,
+    density: 'comfortable',
+    welcomeDone: false,
+    autoRetryMinutes: 2,
+    autoRetryMax: 5,
+    defenderScan: false,
+    siteRules: [],
     autoDownloadUpdates: true,
     startWithWindows: false,
     startMinimized: false,
@@ -93,7 +100,12 @@ function snapshotOf (item, task) {
     resumable: item.type === 'http' || item.type === 'ftp' ? !!item.resumable : true,
     order: item.order,
     speedLimit: item.speedLimit || 0,
-    scheduled: !!item.scheduled
+    scheduled: !!item.scheduled,
+    scan: item.scan || null,
+    scanDetail: item.scanDetail || null,
+    retryable: !!item.retryable,
+    autoRetries: item.autoRetries || 0,
+    openWhenDone: !!item.openWhenDone
   }
 }
 
@@ -156,6 +168,7 @@ export class DownloadManager extends EventEmitter {
     this.timers.push(setInterval(() => this.tick(), 500))
     this.timers.push(setInterval(() => { if (this.dirty) this.save().catch((e) => this.log('save failed: ' + e.message)) }, 3000))
     this.timers.push(setInterval(() => this.checkScheduler(), 20000))
+    this.timers.push(setInterval(() => this.retryFailed(false), 30000))
     for (const item of this.items) {
       if (item.status === 'seeding-restore') {
         item.status = 'queued'
@@ -294,7 +307,31 @@ export class DownloadManager extends EventEmitter {
     return { added, duplicates }
   }
 
+  /** Per-site rules: default connections, speed limit and folder for a host. */
+  siteRuleFor (url) {
+    let host
+    try { host = new URL(url).hostname.toLowerCase() } catch { return null }
+    const rules = (this.settings.siteRules || []).filter((r) => r && r.host && r.enabled !== false)
+    // Most specific (longest) host wins.
+    rules.sort((a, b) => b.host.length - a.host.length)
+    return rules.find((r) => {
+      const h = String(r.host).toLowerCase().replace(/^\*?\./, '')
+      return host === h || host.endsWith('.' + h)
+    }) || null
+  }
+
   buildItem (src, opts) {
+    if (src.kind === 'url') {
+      const rule = this.siteRuleFor(src.value)
+      if (rule) {
+        opts = {
+          ...opts,
+          connections: opts.connections || rule.connections || null,
+          speedLimit: opts.speedLimit || rule.speedLimit || 0,
+          dir: opts.dir || rule.dir || null
+        }
+      }
+    }
     const base = {
       id: uid(),
       addedAt: Date.now(),
@@ -306,6 +343,7 @@ export class DownloadManager extends EventEmitter {
       cookies: opts.cookies || null,
       headers: opts.headers || null,
       speedLimit: opts.speedLimit || 0,
+      openWhenDone: !!opts.openWhenDone,
       error: null
     }
     if (src.kind === 'torrent-file') {
@@ -410,6 +448,7 @@ export class DownloadManager extends EventEmitter {
       setImmediate(() => this.pump()) // waiting for user input does not hold a slot
     })
     task.on('done', () => {
+      item.autoRetries = 0
       this.emit('item-done', item)
       if (item.status === 'seeding') {
         this.markDirty()
@@ -417,7 +456,12 @@ export class DownloadManager extends EventEmitter {
         setImmediate(() => this.pump())
       } else cleanup()
     })
-    task.on('failed', (err) => { this.emit('item-failed', item, err); cleanup() })
+    task.on('failed', (err) => {
+      item.failedAt = Date.now()
+      // Stay quiet about failures that will be retried automatically.
+      if (!(item.retryable && this.settings.autoRetry && (item.autoRetries || 0) < this.settings.autoRetryMax)) this.emit('item-failed', item, err)
+      cleanup()
+    })
     task.on('stopped', cleanup)
     Promise.resolve(task.start()).catch((err) => {
       item.status = 'error'
@@ -448,6 +492,7 @@ export class DownloadManager extends EventEmitter {
       }
       item.status = 'queued'
       item.error = null
+      item.autoRetries = 0
       item._priority = true
     }
     this.markDirty()
@@ -578,6 +623,35 @@ export class DownloadManager extends EventEmitter {
     this.items = this.items.filter((i) => i.status !== 'completed')
     this.markDirty()
     this.emitState(true)
+  }
+
+  // ---------- automatic retry ----------
+
+  /**
+   * Requeue downloads that failed for a temporary reason (network drop,
+   * server error). `now` skips the wait, e.g. when the network comes back.
+   */
+  retryFailed (now = false) {
+    const s = this.settings
+    if (!s.autoRetry) return 0
+    const wait = Math.max(0.25, s.autoRetryMinutes || 2) * 60000
+    let n = 0
+    for (const item of this.items) {
+      if (item.status !== 'error' || !item.retryable || this.tasks.has(item.id)) continue
+      if ((item.autoRetries || 0) >= (s.autoRetryMax ?? 5)) continue
+      if (!now && Date.now() - (item.failedAt || 0) < wait) continue
+      item.autoRetries = (item.autoRetries || 0) + 1
+      item.status = 'queued'
+      item.error = null
+      n++
+    }
+    if (n) {
+      this.log(`auto-retry: requeued ${n} download(s)`)
+      this.markDirty()
+      this.pump()
+      this.emitState(true)
+    }
+    return n
   }
 
   // ---------- scheduler ----------

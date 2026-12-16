@@ -1,7 +1,7 @@
 {
   "name": "osdm",
   "productName": "OSDM",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "OSDM - Open Source Download Manager for Windows. Multi-connection HTTP/HTTPS/FTP downloads, torrents, magnets, video sites, scheduler and browser integration.",
   "main": "src/main/main.js",
   "type": "module",
@@ -13,8 +13,8 @@
     "dev": "electron . --dev",
     "test": "node --test \"test/*.test.js\"",
     "icons": "node scripts/make-icon.js",
-    "pack": "npm run icons && electron-builder --dir",
-    "dist": "npm run icons && electron-builder --win nsis portable",
+    "pack": "npm run icons && electron-builder --dir --publish never",
+    "dist": "npm run icons && electron-builder --win nsis portable --publish never",
     "release": "npm run icons && electron-builder --win nsis portable --publish always"
   },
   "build": {

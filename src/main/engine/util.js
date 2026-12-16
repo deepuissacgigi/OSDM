@@ -206,3 +206,42 @@ export async function writeJsonAtomic (file, data) {
   await fs.promises.writeFile(tmp, JSON.stringify(data, null, 1))
   await fs.promises.rename(tmp, file)
 }
+
+/**
+ * Mark a file sparse on NTFS so writing far into a pre-sized file does not
+ * make Windows zero-fill everything before it (1.4 s -> 1 ms for a 4 GB file).
+ */
+export function makeSparse (file) {
+  if (process.platform !== 'win32') return Promise.resolve(false)
+  return new Promise((resolve) => {
+    import('node:child_process').then(({ execFile }) => {
+      execFile('fsutil', ['sparse', 'setflag', path.resolve(file)], { windowsHide: true, timeout: 5000 }, (err) => resolve(!err))
+    })
+  })
+}
+
+/** Free bytes on the volume holding `dir` (null if unknown). */
+export async function freeSpace (dir) {
+  try {
+    const s = await fs.promises.statfs(dir)
+    return s.bavail * s.bsize
+  } catch {
+    return null
+  }
+}
+
+export function formatBytes (b) {
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++ }
+  return `${b.toFixed(i ? 1 : 0)} ${u[i]}`
+}
+
+/** Throw a fatal error when `needed` bytes will not fit in `dir`. */
+export async function ensureSpace (dir, needed) {
+  if (!(needed > 0)) return
+  const free = await freeSpace(dir)
+  if (free !== null && free < needed + 32 * 1024 * 1024) {
+    throw Object.assign(new Error(`Not enough disk space: needs ${formatBytes(needed)}, ${formatBytes(free)} free`), { fatal: true, diskFull: true })
+  }
+}

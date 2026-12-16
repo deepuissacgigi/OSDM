@@ -71,3 +71,42 @@ test('scheduler window including overnight ranges', () => {
   assert.equal(mgr.inScheduleWindow(at(1, 12, 0)), false)
   assert.equal(mgr.inScheduleWindow(at(2, 23, 30)), false) // Tuesday not enabled
 })
+
+test('site rules set connections, limit and folder for matching hosts', () => {
+  const mgr = new DownloadManager({ dataDir: os.tmpdir(), defaultDownloadDir: os.tmpdir() })
+  mgr.settings.siteRules = [
+    { host: 'example.com', connections: 2, speedLimit: 100 * 1024, dir: 'D:\\Ex' },
+    { host: 'cdn.example.com', connections: 16 }
+  ]
+  const a = mgr.buildItem({ kind: 'url', value: 'https://files.example.com/a.zip' }, {})
+  assert.equal(a.connections, 2)
+  assert.equal(a.speedLimit, 100 * 1024)
+  assert.equal(a.dir, 'D:\\Ex')
+  const b = mgr.buildItem({ kind: 'url', value: 'https://cdn.example.com/b.zip' }, {})
+  assert.equal(b.connections, 16, 'most specific rule wins')
+  const c = mgr.buildItem({ kind: 'url', value: 'https://notexample.com/c.zip' }, {})
+  assert.equal(c.connections, null)
+  const d = mgr.buildItem({ kind: 'url', value: 'https://example.com/d.zip' }, { connections: 5 })
+  assert.equal(d.connections, 5, 'explicit choice beats the rule')
+})
+
+test('auto-retry requeues only retryable failures, with a limit', () => {
+  const mgr = new DownloadManager({ dataDir: os.tmpdir(), defaultDownloadDir: os.tmpdir() })
+  mgr.settings.autoRetryMax = 2
+  mgr.pump = () => {}
+  mgr.items = [
+    { id: 'net', status: 'error', retryable: true, failedAt: Date.now() },
+    { id: '404', status: 'error', retryable: false, failedAt: Date.now() },
+    { id: 'old', status: 'error', retryable: true, failedAt: Date.now() - 10 * 60000 }
+  ]
+  assert.equal(mgr.retryFailed(false), 1, 'only the one that waited long enough')
+  assert.equal(mgr.get('old').status, 'queued')
+  assert.equal(mgr.retryFailed(true), 1, 'network back: retry now')
+  assert.equal(mgr.get('net').status, 'queued')
+  assert.equal(mgr.get('404').status, 'error')
+  const net = mgr.get('net')
+  net.status = 'error'
+  mgr.retryFailed(true)
+  net.status = 'error'
+  assert.equal(mgr.retryFailed(true), 0, 'gives up after autoRetryMax attempts')
+})

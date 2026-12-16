@@ -1,6 +1,6 @@
 import {
   app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, clipboard,
-  nativeImage, nativeTheme, powerSaveBlocker
+  nativeImage, nativeTheme, powerSaveBlocker, net
 } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,8 +9,10 @@ import { execFile } from 'node:child_process'
 import { DownloadManager, ACTIVE } from './engine/manager.js'
 import { IntegrationServer } from './integration.js'
 import { Updater } from './updater.js'
+import { StateDiffer } from './state-diff.js'
+import { scanWithDefender } from './postprocess.js'
 import { httpRequest } from './engine/http-client.js'
-import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES } from './engine/util.js'
+import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES, freeSpace } from './engine/util.js'
 import { isFtpUrl } from './engine/ftp-download.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -119,6 +121,9 @@ function createWindow (show = true) {
     }
   })
   win.on('closed', () => { win = null })
+  const resync = () => { differ.reset(); manager.emitState(true) }
+  win.on('show', resync)
+  win.on('restore', resync)
 }
 
 function showWindow () {
@@ -183,13 +188,29 @@ function notify (title, body, onClick) {
   n.show()
 }
 
-manager.on('item-done', (item) => {
-  if (item.status === 'seeding' && item._notifiedDone) return
+manager.on('item-done', async (item) => {
+  if (item._notifiedDone) return
   item._notifiedDone = true
+  const target = item.path && fs.existsSync(item.path) ? item.path : null
+  if (target && manager.settings.defenderScan) {
+    item.scan = 'scanning'
+    manager.markDirty()
+    const r = await scanWithDefender(target)
+    item.scan = r.result
+    item.scanDetail = r.detail
+    manager.markDirty()
+    manager.emitState(true)
+    log(`defender scan ${item.filename}: ${r.result} ${r.detail}`)
+    if (r.result === 'threat') {
+      notify('Threat found in download', `${item.filename}\n${r.detail}. Microsoft Defender has handled it.`, showWindow)
+      return
+    }
+  }
   notify('Download complete', item.filename || item.url, () => {
-    if (item.path && fs.existsSync(item.path)) shell.showItemInFolder(item.path)
+    if (target && fs.existsSync(target)) shell.showItemInFolder(target)
     else showWindow()
   })
+  if (item.openWhenDone && target && fs.existsSync(target)) shell.openPath(target)
 })
 
 manager.on('item-failed', (item) => {
@@ -218,8 +239,22 @@ manager.on('queue-finished', () => {
   if (action === 'hibernate') execFile('shutdown', ['/h'], { windowsHide: true })
 })
 
+const differ = new StateDiffer()
+let speedHistory = []
+
+function windowVisible () {
+  return win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+}
+
 manager.on('state', (state) => {
-  send('state', state)
+  speedHistory.push([state.totals.down, state.totals.up])
+  if (speedHistory.length > 240) speedHistory = speedHistory.slice(-240)
+  // Nothing is drawn while the window is hidden or minimized: skip the work
+  // and send a full list when it comes back.
+  if (windowVisible()) {
+    const msg = differ.diff(state.items, state.totals)
+    if (msg) send('state', msg)
+  } else differ.reset()
   const { down, up, active, progress } = state.totals
   if (win) {
     if (active > 0 && progress >= 0) win.setProgressBar(progress)
@@ -312,7 +347,8 @@ function registerIpc () {
     dark: nativeTheme.shouldUseDarkColors,
     dataDir,
     extensionDir: app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension'),
-    integrationOk: !!integration?.server?.listening
+    integrationOk: !!integration?.server?.listening,
+    speedHistory
   }))
   h('add', (opts) => manager.add(opts))
   h('pause', (ids) => manager.pause(ids))
@@ -387,6 +423,12 @@ function registerIpc () {
   h('open-log', () => shell.openPath(logFile))
   h('open-data-dir', () => shell.openPath(dataDir))
   h('quit', () => { quitting = true; app.quit() })
+  h('free-space', async () => {
+    // The download folder may not exist yet: measure its nearest existing parent.
+    let dir = manager.settings.downloadDir
+    while (dir && !fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir)
+    return freeSpace(dir)
+  })
   h('update-status', () => updater?.status)
   h('update-check', () => updater?.check(true))
   h('update-download', () => updater?.download())
@@ -464,6 +506,16 @@ app.whenReady().then(async () => {
 
   try { lastClipboard = clipboard.readText().trim() } catch {}
   setInterval(pollClipboard, 1200)
+  // Retry failed downloads right away when the connection comes back.
+  let online = net.isOnline()
+  setInterval(() => {
+    const now = net.isOnline()
+    if (now && !online) {
+      log('network is back, retrying failed downloads')
+      manager.retryFailed(true)
+    }
+    online = now
+  }, 5000)
   handleArgs(process.argv)
   log(`OSDM ${app.getVersion()} started`)
 })

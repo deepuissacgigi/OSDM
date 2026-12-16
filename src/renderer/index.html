@@ -62,18 +62,15 @@
     <main class="main">
       <div class="table-wrap" id="tableWrap">
         <table class="list" id="list">
-          <colgroup>
-            <col style="width:auto"><col style="width:90px"><col style="width:170px"><col style="width:96px"><col style="width:80px"><col style="width:160px"><col style="width:96px">
-          </colgroup>
           <thead>
             <tr>
-              <th data-sort="filename">Name</th>
-              <th data-sort="size" class="num">Size</th>
-              <th data-sort="progress">Progress</th>
-              <th data-sort="speed" class="num">Speed</th>
-              <th data-sort="eta" class="num">Time left</th>
-              <th data-sort="status">Status</th>
-              <th data-sort="addedAt" class="num">Added</th>
+              <th data-sort="filename" data-col="name">Name</th>
+              <th data-sort="size" data-col="size" class="num">Size<i class="grip"></i></th>
+              <th data-sort="progress" data-col="progress">Progress<i class="grip"></i></th>
+              <th data-sort="speed" data-col="speed" class="num">Speed<i class="grip"></i></th>
+              <th data-sort="eta" data-col="eta" class="num">Time left<i class="grip"></i></th>
+              <th data-sort="status" data-col="status">Status<i class="grip"></i></th>
+              <th data-sort="addedAt" data-col="added" class="num">Added<i class="grip"></i></th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -105,6 +102,8 @@
     <span class="stat"><i data-icon="down"></i><b id="sDown">0 B/s</b></span>
     <span class="stat"><i data-icon="up"></i><b id="sUp">0 B/s</b></span>
     <span class="stat" id="sActive">No active downloads</span>
+    <canvas id="speedGraph" class="speed-graph" width="160" height="22" title="Download speed, last 2 minutes"></canvas>
+    <span class="stat muted" id="sDisk" title="Free space in the download folder"></span>
     <div class="grow"></div>
     <button class="chip" id="altSpeed" title="Toggle alternative speed limit"><i data-icon="turtle"></i><span id="altSpeedLabel">Limit off</span></button>
     <span class="stat muted" id="sIntegration"></span>

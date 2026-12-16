@@ -5,7 +5,7 @@ import { httpRequest, HttpError } from './http-client.js'
 import { TokenBucket } from './throttle.js'
 import {
   SpeedMeter, sleep, sanitizeFilename, filenameFromDisposition, filenameFromUrl,
-  extForMime, uniquePath, hashFile
+  extForMime, uniquePath, hashFile, makeSparse, ensureSpace
 } from './util.js'
 
 const MIN_SPLIT = 512 * 1024 // never create a segment smaller than this
@@ -141,7 +141,9 @@ export class HttpDownload extends EventEmitter {
         item.downloaded = 0
       }
       this.fh = await fs.promises.open(item.tempPath, exists && item.segments.length ? 'r+' : 'w+')
+      if (total > 0) await ensureSpace(path.dirname(item.tempPath), total - item.downloaded)
       if (item.resumable && !item.segments.length) {
+        if (total > 16 * 1024 * 1024) await makeSparse(item.tempPath)
         await this.fh.truncate(total)
         item.segments = this.initialSegments(total)
       } else if (!item.resumable) {
@@ -205,6 +207,8 @@ export class HttpDownload extends EventEmitter {
       this.abortAll()
       item.status = 'error'
       item.error = err.message || String(err)
+      // Network trouble can be retried later; bad links, checksums and full disks cannot.
+      item.retryable = !err.fatal && !err.noResume && !/checksum/i.test(item.error)
       this.emit('update')
       this.emit('failed', err)
     }

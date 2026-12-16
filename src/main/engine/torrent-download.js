@@ -3,7 +3,7 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import WebTorrent from 'webtorrent'
 import { httpRequest } from './http-client.js'
-import { sanitizeFilename } from './util.js'
+import { sanitizeFilename, ensureSpace } from './util.js'
 
 const EXTRA_TRACKERS = [
   'udp://tracker.opentrackr.org:1337/announce',
@@ -246,6 +246,7 @@ export class TorrentDownload extends EventEmitter {
     const t = this.torrent
     if (!t || t.destroyed) return
     const item = this.item
+    ensureSpace(item.dir, item.size - (item.downloaded || 0)).catch((err) => this.fail(err))
     t.files.forEach((f, i) => {
       if (item.files[i]?.selected) f.select()
       else f.deselect()
@@ -332,6 +333,7 @@ export class TorrentDownload extends EventEmitter {
     if (this.stopped) return
     const msg = err?.message || String(err)
     this.release()
+    this.item.retryable = !err?.fatal && !/duplicate torrent/i.test(msg)
     if (/duplicate torrent/i.test(msg)) {
       this.item.status = 'error'
       this.item.error = 'This torrent is already in the list'

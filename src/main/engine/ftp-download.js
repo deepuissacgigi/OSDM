@@ -4,7 +4,7 @@ import { Writable } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { Client } from 'basic-ftp'
 import { TokenBucket } from './throttle.js'
-import { SpeedMeter, sleep, sanitizeFilename, uniquePath, hashFile } from './util.js'
+import { SpeedMeter, sleep, sanitizeFilename, uniquePath, hashFile, makeSparse, ensureSpace } from './util.js'
 
 const MIN_SPLIT = 1024 * 1024
 const SEGMENT_DONE = 'OSDM_SEGMENT_DONE'
@@ -117,8 +117,11 @@ export class FtpDownload extends EventEmitter {
         item.downloaded = 0
       }
       this.fh = await fs.promises.open(item.tempPath, exists && item.segments.length ? 'r+' : 'w+')
+      if (size > 0) await ensureSpace(path.dirname(item.tempPath), size - item.downloaded)
       if (!item.segments.length) {
         if (item.resumable) {
+          if (size > 16 * 1024 * 1024) await makeSparse(item.tempPath)
+          await this.fh.truncate(size)
           const n = Math.max(1, Math.min(this.wantedConnections(), Math.floor(size / MIN_SPLIT)))
           const per = Math.ceil(size / n)
           for (let i = 0; i < n; i++) {
@@ -173,6 +176,7 @@ export class FtpDownload extends EventEmitter {
       this.closeAll()
       item.status = 'error'
       item.error = friendlyError(err)
+      item.retryable = !err?.fatal && ![530, 550].includes(err?.code) && !/checksum|resuming/i.test(item.error)
       this.emit('update')
       this.emit('failed', err)
     }
