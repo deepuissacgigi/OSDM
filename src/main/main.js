@@ -10,7 +10,8 @@ import { DownloadManager, ACTIVE } from './engine/manager.js'
 import { IntegrationServer } from './integration.js'
 import { Updater } from './updater.js'
 import { StateDiffer } from './state-diff.js'
-import { scanWithDefender } from './postprocess.js'
+import { scanWithDefender, isArchive, extractArchive, systemTar } from './postprocess.js'
+import { classifyLinks, fetchPageLinks, cookieHeaderFor } from './grabber.js'
 import { httpRequest } from './engine/http-client.js'
 import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES, freeSpace } from './engine/util.js'
 import { isFtpUrl } from './engine/ftp-download.js'
@@ -107,7 +108,10 @@ function createWindow (show = true) {
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.on('did-finish-load', () => {
-    while (pendingPrompts.length) win.webContents.send('prompt-add', pendingPrompts.shift())
+    while (pendingPrompts.length) {
+      const [channel, data] = pendingPrompts.shift()
+      win.webContents.send(channel, data)
+    }
   })
   const saveBounds = () => {
     if (!win || win.isMinimized()) return
@@ -209,12 +213,43 @@ manager.on('item-done', async (item) => {
       return
     }
   }
+  let opened = target
+  if (target && manager.settings.autoExtract && isArchive(target)) {
+    const dir = await runExtract(item, manager.settings.extractDeleteArchive)
+    if (dir) opened = dir
+  }
   notify('Download complete', item.filename || item.url, () => {
-    if (target && fs.existsSync(target)) shell.showItemInFolder(target)
+    if (opened && fs.existsSync(opened)) shell.showItemInFolder(opened)
     else showWindow()
   })
-  if (item.openWhenDone && target && fs.existsSync(target)) shell.openPath(target)
+  if (item.openWhenDone && opened && fs.existsSync(opened)) shell.openPath(opened)
 })
+
+/** Unpack a finished archive; returns the folder or null. */
+async function runExtract (item, deleteArchive) {
+  if (!item.path || !fs.existsSync(item.path)) return null
+  item.extract = 'extracting'
+  item.extractDetail = null
+  manager.markDirty()
+  manager.emitState(true)
+  try {
+    const { dir } = await extractArchive(item.path, { deleteArchive })
+    item.extract = 'done'
+    item.extractedTo = dir
+    item.extractDetail = `Extracted to ${dir}`
+    log(`extracted ${item.filename} -> ${dir}`)
+    return dir
+  } catch (err) {
+    item.extract = 'failed'
+    item.extractDetail = err.message
+    log(`extract ${item.filename} failed: ${err.message}`)
+    notify('Could not extract', `${item.filename}\n${err.message}`, showWindow)
+    return null
+  } finally {
+    manager.markDirty()
+    manager.emitState(true)
+  }
+}
 
 manager.on('item-failed', (item) => {
   notify('Download failed', `${item.filename || item.url}\n${item.error || ''}`, showWindow)
@@ -286,6 +321,16 @@ async function externalAdd (req) {
   if (req.source === 'browser' && s.browserMinSize > 0 && req.fileSize > 0 && req.fileSize < s.browserMinSize) {
     return { skipped: true }
   }
+  if (req.grab) {
+    promptGrab({
+      links: classifyLinks(req.links?.length ? req.links : req.urls),
+      referer: req.referer,
+      title: req.title,
+      cookieJar: req.cookieJar,
+      userAgent: req.userAgent
+    })
+    return { prompted: true }
+  }
   const showDialog = req.source === 'browser' ? s.browserShowDialog : true
   if (showDialog && !req.direct) {
     promptAdd(req)
@@ -294,10 +339,42 @@ async function externalAdd (req) {
   return manager.add({ ...req, headers: req.userAgent ? { 'User-Agent': req.userAgent } : null })
 }
 
+/** Queue links chosen in the picker; each site gets only its own cookies. */
+function addPicked ({ urls, referer, cookieJar, userAgent, dir, start }) {
+  const byHost = new Map()
+  for (const u of urls || []) {
+    let key = ''
+    try { key = new URL(u).hostname } catch { /* magnet */ }
+    if (!byHost.has(key)) byHost.set(key, [])
+    byHost.get(key).push(u)
+  }
+  const result = { added: [], duplicates: [] }
+  for (const list of byHost.values()) {
+    const r = manager.add({
+      urls: list,
+      referer: referer || null,
+      cookies: cookieHeaderFor(cookieJar, list[0]),
+      headers: userAgent ? { 'User-Agent': userAgent } : null,
+      dir: dir || null,
+      start: start || 'now'
+    })
+    result.added.push(...r.added)
+    result.duplicates.push(...r.duplicates)
+  }
+  return result
+}
+
 function promptAdd (data) {
   showWindow()
-  if (win.webContents.isLoading()) pendingPrompts.push(data)
+  if (win.webContents.isLoading()) pendingPrompts.push(['prompt-add', data])
   else send('prompt-add', data)
+}
+
+/** Open the link picker with links sent from the browser. */
+function promptGrab (data) {
+  showWindow()
+  if (win.webContents.isLoading()) pendingPrompts.push(['prompt-grab', data])
+  else send('prompt-grab', data)
 }
 
 function handleArgs (argv) {
@@ -337,6 +414,25 @@ function pollClipboard () {
   notify('Link copied', `Click to download ${name}`, () => promptAdd({ urls: [text], source: 'clipboard' }))
 }
 
+// ---------------- video tools upkeep ----------------
+
+const mediaBusy = () => [...manager.tasks.values()].some((t) => t.item.type === 'media')
+
+/** Keep the app's own yt-dlp current: sites change often and old versions stop working. */
+async function maybeUpdateYtdlp () {
+  const s = manager.settings
+  if (!s.autoUpdateYtdlp || !manager.mediaTools.ytdlpManaged || mediaBusy()) return
+  if (Date.now() - (s.ytdlpCheckedAt || 0) < 24 * 3600 * 1000) return
+  try {
+    const v = await manager.mediaTools.updateYtdlp()
+    s.ytdlpCheckedAt = Date.now()
+    await manager.saveSettings()
+    if (v) log(`yt-dlp updated to ${v}`)
+  } catch (err) {
+    log('yt-dlp update check failed: ' + err.message)
+  }
+}
+
 // ---------------- IPC ----------------
 
 function registerIpc () {
@@ -354,6 +450,20 @@ function registerIpc () {
     speedHistory
   }))
   h('add', (opts) => manager.add(opts))
+  h('grab-page', (url) => fetchPageLinks(url, {
+    proxy: manager.settings.proxyEnabled ? manager.settings.proxy : null,
+    userAgent: manager.settings.userAgent || null
+  }))
+  h('grab-add', (opts) => addPicked(opts))
+  h('stats', () => manager.stats.summary())
+  h('stats-reset', async () => { manager.stats.reset(); await manager.stats.save(); return manager.stats.summary() })
+  h('extract', async (id) => {
+    const item = manager.get(id)
+    if (!item || !isArchive(item.path)) return 'Not an archive'
+    const dir = await runExtract(item, false)
+    if (dir) shell.openPath(dir)
+    return dir ? null : item.extractDetail
+  })
   h('pause', (ids) => manager.pause(ids))
   h('resume', (ids) => manager.resume(ids))
   h('pause-all', () => manager.pauseAll())
@@ -405,9 +515,17 @@ function registerIpc () {
   h('media-status', async () => ({
     ytdlp: manager.mediaTools.ytdlp,
     ffmpeg: manager.mediaTools.ffmpeg,
-    version: await manager.mediaTools.version()
+    version: await manager.mediaTools.version(),
+    managed: manager.mediaTools.ytdlpManaged,
+    ffmpegManaged: manager.mediaTools.ffmpegManaged
   }))
+  h('media-install-ffmpeg', async () => {
+    if (mediaBusy()) throw new Error('Wait for video downloads to finish first')
+    await manager.mediaTools.installFfmpeg((got, total) => send('media-install-progress', { got, total, what: 'ffmpeg' }), systemTar())
+    return manager.mediaTools.ffmpeg
+  })
   h('media-install', async () => {
+    if (mediaBusy()) throw new Error('Wait for video downloads to finish first')
     await manager.mediaTools.installYtdlp((got, total) => send('media-install-progress', { got, total }))
     return { ytdlp: manager.mediaTools.ytdlp, version: await manager.mediaTools.version() }
   })
@@ -509,6 +627,8 @@ app.whenReady().then(async () => {
 
   try { lastClipboard = clipboard.readText().trim() } catch {}
   setInterval(pollClipboard, 1200)
+  setTimeout(maybeUpdateYtdlp, 90 * 1000)
+  setInterval(maybeUpdateYtdlp, 3 * 3600 * 1000)
   // Retry failed downloads right away when the connection comes back.
   let online = net.isOnline()
   setInterval(() => {

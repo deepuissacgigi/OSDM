@@ -9,6 +9,18 @@ const EXT_ORIGIN = /^(chrome-extension|moz-extension|extension|safari-web-extens
  * browser-extension origin, and the Host header must be the loopback address,
  * which stops ordinary web pages (and DNS rebinding) from adding downloads.
  */
+/** Keep only well-formed cookie records from the extension. */
+export function cleanCookieJar (jar) {
+  if (!Array.isArray(jar)) return null
+  const out = []
+  for (const c of jar.slice(0, 1000)) {
+    if (!c || typeof c.name !== 'string' || typeof c.value !== 'string' || typeof c.domain !== 'string') continue
+    if (/[\t\r\n]/.test(c.name + c.value + c.domain + (c.path || ''))) continue
+    out.push({ domain: c.domain, path: typeof c.path === 'string' ? c.path : '/', secure: !!c.secure, name: c.name, value: c.value, expires: Number(c.expires) || 0, hostOnly: !!c.hostOnly })
+  }
+  return out.length ? out : null
+}
+
 export class IntegrationServer {
   constructor ({ port, version, onAdd, log }) {
     this.port = port
@@ -72,7 +84,7 @@ export class IntegrationServer {
       let body = ''
       for await (const chunk of req) {
         body += chunk
-        if (body.length > 2 * 1024 * 1024) return this.send(res, 413, { error: 'too large' }, origin)
+        if (body.length > 8 * 1024 * 1024) return this.send(res, 413, { error: 'too large' }, origin)
       }
       let data
       try { data = JSON.parse(body) } catch { return this.send(res, 400, { error: 'bad json' }, origin) }
@@ -88,6 +100,9 @@ export class IntegrationServer {
           fileSize: Number(data.fileSize) || 0,
           media: data.media === true,
           title: typeof data.title === 'string' ? data.title : null,
+          cookieJar: cleanCookieJar(data.cookieJar),
+          grab: data.grab === true,
+          links: Array.isArray(data.links) ? data.links.slice(0, 5000).filter((l) => l && typeof l.url === 'string').map((l) => ({ url: l.url, text: typeof l.text === 'string' ? l.text.slice(0, 200) : '' })) : null,
           source: 'browser'
         })
         return this.send(res, 200, { ok: true, ...result }, origin)

@@ -155,6 +155,9 @@ function updateRow (tr, i) {
   else if (i.status === 'error' && i.retryable && state.settings.autoRetry && i.autoRetries < (state.settings.autoRetryMax ?? 5)) label = 'Failed · will retry'
   else if (i.status === 'completed' && i.scan === 'scanning') label = 'Scanning…'
   else if (i.status === 'completed' && i.scan === 'threat') label = 'Threat found'
+  else if (i.status === 'completed' && i.extract === 'extracting') label = 'Extracting…'
+  else if (i.status === 'completed' && i.extract === 'done') label = 'Completed · extracted'
+  else if (i.status === 'completed' && i.extract === 'failed') label = 'Completed · not extracted'
   if (badge.textContent !== label) badge.textContent = label
   badge.className = 'badge ' + (i.scan === 'threat' ? 'error' : i.status)
   const actKey = i.status + '|' + (i.type === 'torrent')
@@ -469,6 +472,7 @@ function detailGeneral (body, d) {
   rows.push(['Added', d.addedAt ? new Date(d.addedAt).toLocaleString() : '—'], ['Completed', d.completedAt ? new Date(d.completedAt).toLocaleString() : '—'])
   if (d.scan) rows.push(['Virus scan', { scanning: 'Scanning…', clean: 'No threats found', threat: d.scanDetail || 'Threat found', unavailable: 'Defender not available', failed: 'Scan failed' }[d.scan] || d.scan])
   if (d.autoRetries) rows.push(['Automatic retries', String(d.autoRetries)])
+  if (d.extract) rows.push(['Extraction', d.extract === 'extracting' ? 'Extracting…' : (d.extractDetail || d.extract)])
   let html = '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')
   html += `<dt>Save to</dt><dd class="wrap"><code class="path">${esc(d.path || d.dir || '—')}</code></dd>`
   html += `<dt>Address</dt><dd class="wrap"><code class="path">${esc(d.url)}</code></dd>`
@@ -562,6 +566,8 @@ function detailOptions (body, d) {
 
 // ---------------- context menu ----------------
 
+const ARCHIVE_RE = /\.(zip|7z|rar|tar|tgz|tbz2?|txz|tar\.(gz|bz2|xz|zst|lz4))$/i
+
 function showContextMenu (x, y) {
   const sel = selectedItems()
   if (!sel.length) return
@@ -570,6 +576,7 @@ function showContextMenu (x, y) {
   const entries = [
     { label: 'Open', icon: 'file', disabled: !done, run: () => api.invoke('open-file', one.id).then((e) => e && toast(e, 'err')) },
     { label: 'Open folder', icon: 'folder', disabled: !one, run: () => api.invoke('open-folder', one.id) },
+    ...(done && one.type !== 'torrent' && ARCHIVE_RE.test(one.filename || '') ? [{ label: 'Extract here', icon: 'unpack', run: () => api.invoke('extract', one.id).then((e) => e && toast(e, 'err')) }] : []),
     '-',
     { label: 'Resume', icon: 'play', run: () => api.invoke('resume', selectedIds()) },
     { label: 'Pause', icon: 'pause', run: () => api.invoke('pause', selectedIds()) },
@@ -747,7 +754,8 @@ function openAddDialog (prefill = {}) {
       cookies: $('#aCookies', el).value.trim() || null,
       speedLimit: Number($('#aLimit', el).value || 0) * 1024,
       start: extra.start,
-      title: prefill.title || null
+      title: prefill.title || null,
+      cookieJar: prefill.cookieJar || null
     }
     const hash = $('#aHash', el).value.trim()
     if (hash) opts.checksum = { algo: $('#aAlgo', el).value, value: hash }
@@ -861,7 +869,7 @@ function openWelcome () {
       <div class="steps">
         <div class="step">${icon('folder')}<div><b>Download folder</b><small id="wDir">${esc(state.settings.downloadDir)}</small></div><button class="btn small" id="wDirBtn">Change…</button></div>
         <div class="step">${icon('link')}<div><b>Browser extension</b><small>Send downloads and videos from Chrome or Edge to this app.</small></div><button class="btn small" id="wExt">Set up…</button></div>
-        <div class="step">${icon('video')}<div><b>Video sites</b><small>Install yt-dlp to download from YouTube and 1000+ sites.</small></div><button class="btn small" id="wMedia">Install</button></div>
+        <div class="step">${icon('video')}<div><b>Video sites</b><small>Install yt-dlp and ffmpeg (about 100 MB) to download from YouTube and 1000+ sites in the best quality.</small></div><button class="btn small" id="wMedia">Install</button></div>
       </div>
     </div>
     <footer><div class="grow"></div><button class="btn primary" id="wDone" autofocus>Get started</button></footer>`, { onClose: () => api.invoke('settings', { welcomeDone: true }) })
@@ -874,9 +882,245 @@ function openWelcome () {
     const b = $('#wMedia', el)
     b.disabled = true
     b.textContent = 'Installing…'
-    try { await api.invoke('media-install'); b.textContent = 'Installed' } catch (e) { b.textContent = 'Failed'; toast('Could not install yt-dlp: ' + e.message, 'err') }
+    try {
+      await api.invoke('media-install')
+      b.textContent = 'Installing ffmpeg…'
+      await api.invoke('media-install-ffmpeg')
+      b.textContent = 'Installed'
+    } catch (e) { b.textContent = 'Failed'; toast('Could not install: ' + e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'err') }
   }
   $('#wDone', el).onclick = close
+}
+
+// ---- Statistics ----
+
+/** Bar with rounded top corners, anchored to the baseline. */
+function barPath (x, y, w, h, r = 4) {
+  if (h <= 0) return ''
+  r = Math.min(r, w / 2, h)
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`
+}
+
+function niceMax (v) {
+  if (v <= 0) return 1
+  const units = [1, 1024, 1024 ** 2, 1024 ** 3, 1024 ** 4]
+  const u = units.filter((x) => v >= x).pop()
+  const n = v / u
+  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : n <= 10 ? 10 : n <= 20 ? 20 : n <= 50 ? 50 : n <= 100 ? 100 : n <= 200 ? 200 : n <= 500 ? 500 : 1000
+  return step * u
+}
+
+function dailyChart (days) {
+  const W = 720
+  const H = 190
+  const padL = 56
+  const padB = 24
+  const padT = 8
+  const plotW = W - padL - 8
+  const plotH = H - padT - padB
+  const max = niceMax(Math.max(...days.map((d) => d.bytes)))
+  const slot = plotW / days.length
+  const bw = Math.max(4, slot - 2) // 2px gap between bars
+  const y = (v) => padT + plotH - (v / max) * plotH
+  const ticks = [0, max / 2, max]
+  const label = (k) => new Date(k + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="st-chart" role="img" aria-label="Data downloaded per day, last 30 days">`
+  for (const t of ticks) {
+    svg += `<line x1="${padL}" x2="${W - 8}" y1="${y(t)}" y2="${y(t)}" class="st-grid${t === 0 ? ' base' : ''}"/>`
+    svg += `<text x="${padL - 8}" y="${y(t) + 4}" text-anchor="end" class="st-axis">${t === 0 ? '0' : fmtBytes(t)}</text>`
+  }
+  days.forEach((d, n) => {
+    const x = padL + n * slot + (slot - bw) / 2
+    const h = d.bytes > 0 ? Math.max(2, plotH - (y(d.bytes) - padT)) : 0
+    svg += `<g class="st-col" data-n="${n}"><rect x="${padL + n * slot}" y="${padT}" width="${slot}" height="${plotH}" class="st-hit"/>`
+    if (h) svg += `<path d="${barPath(x, padT + plotH - h, bw, h)}" class="st-bar"/>`
+    svg += '</g>'
+    if (n % 7 === 1 || n === days.length - 1) svg += `<text x="${padL + n * slot + slot / 2}" y="${H - 6}" text-anchor="middle" class="st-axis">${n === days.length - 1 ? 'Today' : label(d.date)}</text>`
+  })
+  return svg + '</svg>'
+}
+
+function rankList (rows, iconFor) {
+  if (!rows.length) return '<p class="muted">Nothing yet.</p>'
+  const max = Math.max(...rows.map((r) => r.bytes), 1)
+  return `<div class="st-rank">${rows.map((r) => `<div class="st-rank-row" title="${esc(r.name)}: ${fmtBytes(r.bytes)} in ${r.files} file${r.files === 1 ? '' : 's'}">
+    ${iconFor ? icon(iconFor(r.name)) : ''}<span class="st-name">${esc(r.name)}</span>
+    <span class="st-track"><span class="st-fill" style="width:${Math.max(1.5, (r.bytes / max) * 100).toFixed(1)}%"></span></span>
+    <span class="st-val">${fmtBytes(r.bytes)}</span></div>`).join('')}</div>`
+}
+
+async function openStats () {
+  let s = await api.invoke('stats')
+  const { el, close } = openModal('<div id="stBody"></div>', { wide: true })
+  const draw = () => {
+    const since = new Date(s.since).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+    const tiles = [
+      ['Today', fmtBytes(s.todayBytes)],
+      ['Last 7 days', fmtBytes(s.weekBytes)],
+      ['This month', fmtBytes(s.monthBytes)],
+      ['All time', fmtBytes(s.totalBytes)],
+      ['Files', s.totalFiles.toLocaleString()],
+      ['Average speed', s.avgSpeed ? fmtBytes(s.avgSpeed) + '/s' : '—'],
+      ['Fastest', s.peakSpeed ? fmtBytes(s.peakSpeed) + '/s' : '—']
+    ]
+    $('#stBody', el).innerHTML = `
+      <header><h3>Statistics</h3><span class="muted st-since">since ${esc(since)}</span><button class="icon-btn" data-close-st><i data-icon="x"></i></button></header>
+      <div class="body st">
+        <div class="st-tiles">${tiles.map(([k, v]) => `<div class="st-tile"><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+        <section><h4>Downloaded per day</h4><div class="st-chart-wrap">${dailyChart(s.days)}<div class="st-tip" hidden></div></div></section>
+        <div class="st-cols">
+          <section><h4>Top sites</h4>${rankList(s.hosts)}</section>
+          <section><h4>By file type</h4>${rankList(s.types, (n) => 'cat-' + n)}</section>
+        </div>
+        ${s.totalUp ? `<p class="hint">Uploaded to other BitTorrent users: <b>${fmtBytes(s.totalUp)}</b></p>` : ''}
+      </div>
+      <footer><button class="btn" id="stReset">Reset statistics</button><div class="grow"></div><button class="btn primary" data-close-st>Close</button></footer>`
+    hydrateIcons(el)
+    $$('[data-close-st]', el).forEach((b) => { b.onclick = close })
+    $('#stReset', el).onclick = async () => {
+      if (!confirm('Reset all statistics? Your downloads are not affected.')) return
+      s = await api.invoke('stats-reset')
+      draw()
+    }
+    const wrap = $('.st-chart-wrap', el)
+    const tip = $('.st-tip', el)
+    wrap.addEventListener('mousemove', (e) => {
+      const col = e.target.closest('.st-col')
+      $$('.st-col.hover', wrap).forEach((c) => c !== col && c.classList.remove('hover'))
+      if (!col) { tip.hidden = true; return }
+      col.classList.add('hover')
+      const d = s.days[Number(col.dataset.n)]
+      const date = new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+      tip.innerHTML = `<b>${date}</b><span>${fmtBytes(d.bytes)} downloaded</span><span>${d.files} file${d.files === 1 ? '' : 's'} finished</span>`
+      tip.hidden = false
+      const r = wrap.getBoundingClientRect()
+      const x = e.clientX - r.left
+      tip.style.left = Math.min(Math.max(x - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth) + 'px'
+      tip.style.top = '-6px'
+    })
+    wrap.addEventListener('mouseleave', () => { tip.hidden = true; $$('.st-col.hover', wrap).forEach((c) => c.classList.remove('hover')) })
+  }
+  draw()
+}
+
+// ---- Link picker ----
+
+const GRAB_TYPES = ['Video', 'Music', 'Documents', 'Compressed', 'Programs', 'Images', 'Torrents', 'Other', 'Pages']
+
+function openGrabber (data) {
+  const links = data.links || []
+  const counts = {}
+  for (const l of links) counts[l.category] = (counts[l.category] || 0) + 1
+  // Files start selected; plain web pages only when that is all there is.
+  const onlyPages = links.every((l) => l.category === 'Pages')
+  const picked = new Set(links.filter((l) => onlyPages || l.category !== 'Pages').map((l) => l.url))
+  const types = new Set(GRAB_TYPES.filter((t) => counts[t] && (onlyPages || t !== 'Pages')))
+  let filter = ''
+  const { el, close } = openModal(`
+    <header><h3>Pick links to download</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
+    <div class="body grab">
+      ${data.title || data.referer ? `<p class="grab-src"><b>${esc(data.title || '')}</b> <span class="muted">${esc(data.referer || '')}</span></p>` : ''}
+      <div class="chips" id="gTypes">${GRAB_TYPES.filter((t) => counts[t]).map((t) => `<button class="chip" data-type="${t}">${icon('cat-' + t)}${t === 'Pages' ? 'Web pages' : t}<b>${counts[t]}</b></button>`).join('')}</div>
+      <div class="row grab-tools">
+        <input type="search" id="gFilter" placeholder="Filter by name or address, e.g. .pdf or 1080p" spellcheck="false" autofocus>
+        <button class="btn small" id="gAll">Select shown</button>
+        <button class="btn small" id="gNone">Clear shown</button>
+      </div>
+      <div class="grab-list" id="gList"></div>
+    </div>
+    <footer>
+      <div class="row grab-dir"><input type="text" id="gDir" placeholder="Save to: automatic folder by file type"><button class="btn small" id="gBrowse" title="Choose folder">${icon('folder')}</button></div>
+      <div class="grow"></div>
+      <button class="btn" id="gLater">Add paused</button>
+      <button class="btn primary" id="gGo">Download</button>
+    </footer>`, { wide: true })
+  const list = $('#gList', el)
+  const visible = () => links.filter((l) => types.has(l.category) && (!filter || (l.name + ' ' + l.url + ' ' + l.text).toLowerCase().includes(filter)))
+  const update = () => {
+    const n = picked.size
+    $('#gGo', el).textContent = n ? `Download ${n} file${n === 1 ? '' : 's'}` : 'Download'
+    $('#gGo', el).disabled = !n
+    $('#gLater', el).disabled = !n
+  }
+  const draw = () => {
+    $$('#gTypes .chip', el).forEach((c) => c.classList.toggle('on', types.has(c.dataset.type)))
+    const rows = visible()
+    if (!rows.length) {
+      list.innerHTML = '<p class="muted grab-empty">Nothing matches. Turn on more types above or change the filter.</p>'
+      update()
+      return
+    }
+    list.innerHTML = rows.slice(0, 2000).map((l) => `<label class="grab-row" title="${esc(l.url)}">
+      <input type="checkbox" data-url="${esc(l.url)}" ${picked.has(l.url) ? 'checked' : ''}>${icon('cat-' + l.category)}
+      <span class="gname">${esc(l.name)}</span>${l.text && l.text !== l.name ? `<span class="gtext">${esc(l.text)}</span>` : ''}
+      <span class="ghost">${esc(l.host)}</span></label>`).join('') +
+      (rows.length > 2000 ? `<p class="muted grab-empty">Showing 2,000 of ${rows.length}. Use the filter to narrow it down.</p>` : '')
+    update()
+  }
+  list.addEventListener('change', (e) => {
+    const cb = e.target
+    if (!cb.dataset.url) return
+    if (cb.checked) picked.add(cb.dataset.url)
+    else picked.delete(cb.dataset.url)
+    update()
+  })
+  $('#gTypes', el).addEventListener('click', (e) => {
+    const c = e.target.closest('.chip')
+    if (!c) return
+    if (types.has(c.dataset.type)) types.delete(c.dataset.type)
+    else types.add(c.dataset.type)
+    draw()
+  })
+  $('#gFilter', el).addEventListener('input', (e) => { filter = e.target.value.trim().toLowerCase(); draw() })
+  $('#gAll', el).onclick = () => { for (const l of visible()) picked.add(l.url); draw() }
+  $('#gNone', el).onclick = () => { for (const l of visible()) picked.delete(l.url); draw() }
+  $('#gBrowse', el).onclick = async () => {
+    const d = await api.invoke('choose-folder', $('#gDir', el).value || state.settings.downloadDir)
+    if (d) $('#gDir', el).value = d
+  }
+  const go = (start) => async () => {
+    const urls = links.filter((l) => picked.has(l.url)).map((l) => l.url)
+    const r = await api.invoke('grab-add', { urls, referer: data.referer, cookieJar: data.cookieJar, userAgent: data.userAgent, dir: $('#gDir', el).value.trim() || null, start })
+    if (!r.added.length) { toast('Those links are already in the list', 'err'); return }
+    toast(`${r.added.length} download${r.added.length === 1 ? '' : 's'} added${r.duplicates.length ? ` (${r.duplicates.length} already in the list)` : ''}`, 'ok')
+    close()
+  }
+  $('#gGo', el).onclick = go('now')
+  $('#gLater', el).onclick = go('paused')
+  draw()
+}
+
+function openGrabPrompt () {
+  const { el, close } = openModal(`
+    <header><h3>Pick links from a web page</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
+    <div class="body">
+      <label class="field"><span>Web page address</span><input type="text" id="gpUrl" autofocus spellcheck="false" placeholder="https://example.com/downloads/"></label>
+      <p class="hint">Lists every file linked from the page so you can choose what to download. For pages that need you to be signed in, use “Pick links” in the browser extension instead.</p>
+      <div class="probe" id="gpMsg" hidden></div>
+    </div>
+    <footer><div class="grow"></div><button class="btn" data-close>Cancel</button><button class="btn primary" id="gpGo">Find links</button></footer>`)
+  const input = $('#gpUrl', el)
+  const go = async () => {
+    const url = input.value.trim()
+    if (!/^https?:\/\//i.test(url)) { input.focus(); return }
+    const btn = $('#gpGo', el)
+    btn.disabled = true
+    btn.textContent = 'Loading…'
+    try {
+      const r = await api.invoke('grab-page', url)
+      if (!r.links.length) throw new Error('No links found on that page.')
+      close()
+      openGrabber({ links: r.links, referer: r.url, title: r.title })
+    } catch (e) {
+      const m = $('#gpMsg', el)
+      m.hidden = false
+      m.textContent = e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+      btn.disabled = false
+      btn.textContent = 'Find links'
+    }
+  }
+  $('#gpGo', el).onclick = go
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go() })
 }
 
 // ---- Delete ----
@@ -923,6 +1167,8 @@ function openSettings (tab = 'general') {
       <label class="check"><input type="checkbox" data-k="autoStart"> Start new downloads right away</label>
       <label class="check"><input type="checkbox" data-k="resumeOnStartup"> Resume unfinished downloads when the app starts</label>
       <label class="field"><span>When all downloads finish (one time)</span><select data-k="afterQueue"><option value="none">Do nothing</option><option value="quit">Quit the app</option><option value="sleep">Sleep</option><option value="hibernate">Hibernate</option><option value="shutdown">Shut down</option></select></label>
+      <label class="check"><input type="checkbox" data-k="autoExtract"> Extract archives (zip, 7z, rar, tar) when they finish downloading</label>
+      <label class="check" style="margin-left:26px"><input type="checkbox" data-k="extractDeleteArchive"> Then delete the archive</label>
       <label class="check"><input type="checkbox" data-k="autoRetry"> Retry failed downloads automatically (and as soon as the network comes back)</label>
       <div class="row">
         <label class="field"><span>Wait between retries (minutes)</span><input type="number" min="1" max="120" data-k="autoRetryMinutes"></label>
@@ -968,7 +1214,8 @@ function openSettings (tab = 'general') {
     media: `<h4>Video and audio sites</h4>
       <p class="hint">Video downloads use <b>yt-dlp</b> for YouTube and over a thousand other sites. With <b>ffmpeg</b> installed it can merge the best video and audio and convert to MP3.</p>
       <div class="probe" id="mStatus">Checking…</div>
-      <div class="row" style="margin-bottom:12px"><button class="btn primary" id="mInstall">Install / update yt-dlp</button><button class="btn" id="mFfmpeg">Get ffmpeg…</button></div>
+      <div class="row" style="margin-bottom:12px"><button class="btn primary" id="mInstall">Install / update yt-dlp</button><button class="btn" id="mFfmpeg">Install ffmpeg</button></div>
+      <label class="check"><input type="checkbox" data-k="autoUpdateYtdlp"> Keep yt-dlp up to date automatically (checked once a day)</label>
       <label class="check"><input type="checkbox" data-k="mediaAutoDetect"> Use the video downloader automatically for known video sites</label>
       <label class="field"><span>Default quality</span><select data-k="mediaQuality">${['best', '2160', '1440', '1080', '720', '480', '360', 'audio'].map((q) => `<option value="${q}">${q === 'best' ? 'Best available' : q === 'audio' ? 'Audio only (MP3)' : q + 'p'}</option>`).join('')}</select></label>
       <label class="field"><span>Use cookies from browser (for sign-in-only videos)</span><select data-k="mediaCookiesBrowser"><option value="">Don't use cookies</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="firefox">Firefox</option><option value="brave">Brave</option><option value="opera">Opera</option><option value="vivaldi">Vivaldi</option></select></label>
@@ -1109,35 +1356,41 @@ async function setupUpdatePane (pane) {
 
 async function setupMediaPane (pane) {
   const status = $('#mStatus', pane)
+  const ytBtn = $('#mInstall', pane)
+  const ffBtn = $('#mFfmpeg', pane)
   const refresh = async () => {
     const m = await api.invoke('media-status')
-    status.innerHTML = `${icon('video')}<span>yt-dlp: <b>${m.ytdlp ? esc(m.version || 'installed') : 'not installed'}</b> · ffmpeg: <b>${m.ffmpeg ? 'found' : 'not found'}</b></span>`
+    status.innerHTML = `${icon('video')}<span>yt-dlp: <b>${m.ytdlp ? esc(m.version || 'installed') : 'not installed'}</b> · ffmpeg: <b>${m.ffmpeg ? (m.ffmpegManaged ? 'installed' : 'found') : 'not installed'}</b></span>`
+    ytBtn.textContent = m.ytdlp ? 'Update yt-dlp' : 'Install yt-dlp'
+    ffBtn.textContent = m.ffmpeg ? 'Reinstall ffmpeg' : 'Install ffmpeg (≈90 MB)'
   }
   refresh()
-  $('#mFfmpeg', pane).onclick = () => api.invoke('open-external', 'https://www.gyan.dev/ffmpeg/builds/')
-  const btn = $('#mInstall', pane)
-  btn.onclick = async () => {
-    btn.disabled = true
+  const run = async (btn, channel, what) => {
+    ytBtn.disabled = ffBtn.disabled = true
     const off = api.on('media-install-progress', ({ got, total }) => {
-      status.textContent = `Downloading yt-dlp… ${fmtBytes(got)}${total ? ' / ' + fmtBytes(total) : ''}`
+      status.textContent = `Downloading ${what}… ${fmtBytes(got)}${total ? ' / ' + fmtBytes(total) : ''}`
     })
     try {
-      await api.invoke('media-install')
-      toast('yt-dlp installed', 'ok')
+      await api.invoke(channel)
+      toast(`${what} installed`, 'ok')
     } catch (err) {
-      toast('Could not install yt-dlp: ' + err.message, 'err')
+      toast(`Could not install ${what}: ` + err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'err')
     } finally {
       off()
-      btn.disabled = false
+      ytBtn.disabled = ffBtn.disabled = false
       refresh()
     }
   }
+  ytBtn.onclick = () => run(ytBtn, 'media-install', 'yt-dlp')
+  ffBtn.onclick = () => run(ffBtn, 'media-install-ffmpeg', 'ffmpeg')
 }
 
 // ---------------- actions ----------------
 
 const actions = {
   add: () => { if (!modalOpen()) openAddDialog() },
+  grab: () => { if (!modalOpen()) openGrabPrompt() },
+  stats: () => { if (!modalOpen()) openStats() },
   'add-torrent': async () => {
     const files = await api.invoke('choose-file', [{ name: 'Torrent files', extensions: ['torrent'] }])
     for (const f of files) await api.invoke('add', { torrentPath: f, start: 'now' })
@@ -1187,7 +1440,7 @@ $('#altSpeed').addEventListener('click', async () => {
 document.addEventListener('keydown', async (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)
   if (modalOpen()) return
-  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openAddDialog() } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions['add-torrent']() } else if (e.ctrlKey && e.key === ',') { e.preventDefault(); openSettings() } else if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#search').focus() }
+  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openAddDialog() } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions['add-torrent']() } else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); actions.grab() } else if (e.ctrlKey && e.key === ',') { e.preventDefault(); openSettings() } else if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#search').focus() }
   if (typing) return
   if (e.ctrlKey && e.key.toLowerCase() === 'a') {
     e.preventDefault()
@@ -1270,6 +1523,7 @@ api.on('state', applyState)
 api.on('settings', (s) => { state.settings = s; applyTheme(systemDark); renderStatusBar() })
 api.on('theme', (t) => { systemDark = t === 'dark'; applyTheme(systemDark) })
 api.on('prompt-add', (data) => openAddDialog(data || {}))
+api.on('prompt-grab', (data) => openGrabber(data || {}))
 api.on('select-files', (payload) => openSelectFiles(payload))
 let announcedUpdate = null
 api.on('update-status', (st) => {

@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events'
 import { HttpDownload } from './http-download.js'
 import { FtpDownload, isFtpUrl } from './ftp-download.js'
 import { TorrentDownload, TorrentClient, magnetInfoHash, magnetName } from './torrent-download.js'
-import { MediaDownload, MediaTools, isMediaSite } from './media-download.js'
+import { Stats } from '../stats.js'
+import { MediaDownload, MediaTools, isMediaSite, isStreamUrl } from './media-download.js'
 import { TokenBucket } from './throttle.js'
 import {
   uid, categoryFor, writeJsonAtomic, isMagnet, isHttpUrl, expandBatchPattern, filenameFromUrl, sanitizeFilename
@@ -54,6 +55,10 @@ export function defaultSettings (downloadDir) {
     notifications: true,
     autoCheckUpdates: true,
     autoRetry: true,
+    autoExtract: false,
+    autoUpdateYtdlp: true,
+    ytdlpCheckedAt: 0,
+    extractDeleteArchive: false,
     density: 'comfortable',
     welcomeDone: false,
     autoRetryMinutes: 2,
@@ -105,7 +110,9 @@ function snapshotOf (item, task) {
     scanDetail: item.scanDetail || null,
     retryable: !!item.retryable,
     autoRetries: item.autoRetries || 0,
-    openWhenDone: !!item.openWhenDone
+    openWhenDone: !!item.openWhenDone,
+    extract: item.extract || null,
+    extractDetail: item.extractDetail || null
   }
 }
 
@@ -126,12 +133,14 @@ export class DownloadManager extends EventEmitter {
     this.dirty = false
     this.hadActivity = false
     this.timers = []
+    this.stats = new Stats(path.join(dataDir, 'stats.json'))
   }
 
   // ---------- persistence ----------
 
   load () {
     fs.mkdirSync(this.dataDir, { recursive: true })
+    this.stats.load()
     try {
       const s = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8'))
       this.settings = { ...this.settings, ...s, scheduler: { ...this.settings.scheduler, ...(s.scheduler || {}) } }
@@ -169,6 +178,7 @@ export class DownloadManager extends EventEmitter {
     this.timers.push(setInterval(() => { if (this.dirty) this.save().catch((e) => this.log('save failed: ' + e.message)) }, 3000))
     this.timers.push(setInterval(() => this.checkScheduler(), 20000))
     this.timers.push(setInterval(() => this.retryFailed(false), 30000))
+    this.timers.push(setInterval(() => this.stats.save().catch((e) => this.log('stats save failed: ' + e.message)), 30000))
     for (const item of this.items) {
       if (item.status === 'seeding-restore') {
         item.status = 'queued'
@@ -194,6 +204,7 @@ export class DownloadManager extends EventEmitter {
     }
     for (const item of seeding) item.status = 'seeding' // resume seeding next launch
     await this.save()
+    await this.stats.save().catch(() => {})
     await this.torrentClient.destroy()
   }
 
@@ -341,6 +352,7 @@ export class DownloadManager extends EventEmitter {
       dir: opts.dir || null,
       referer: opts.referer || null,
       cookies: opts.cookies || null,
+      cookieJar: opts.cookieJar || null,
       headers: opts.headers || null,
       speedLimit: opts.speedLimit || 0,
       openWhenDone: !!opts.openWhenDone,
@@ -375,9 +387,11 @@ export class DownloadManager extends EventEmitter {
     if (/\.torrent(\?|$)/i.test(url) && opts.torrentAsFile !== true) {
       return { ...base, type: 'torrent', url, filename: (filenameFromUrl(url) || 'torrent').replace(/\.torrent$/i, ''), category: 'Torrents', autoSelect: !!opts.autoSelectFiles }
     }
-    const wantsMedia = opts.media || (this.settings.mediaAutoDetect && isMediaSite(url) && opts.forceHttp !== true)
+    // HLS/DASH streams always go through yt-dlp, which joins the pieces into one file.
+    const wantsMedia = opts.media || isStreamUrl(url) || (this.settings.mediaAutoDetect && isMediaSite(url) && opts.forceHttp !== true)
     if (wantsMedia) {
-      return { ...base, type: 'media', url, media: opts.media || { quality: this.settings.mediaQuality }, filename: opts.title || url, title: opts.title || null }
+      const media = typeof opts.media === 'object' && opts.media ? opts.media : { quality: this.settings.mediaQuality }
+      return { ...base, type: 'media', url, media, filename: opts.title || url, title: opts.title || null }
     }
     const filename = opts.filename ? sanitizeFilename(opts.filename) : null
     return {
@@ -449,6 +463,10 @@ export class DownloadManager extends EventEmitter {
     })
     task.on('done', () => {
       item.autoRetries = 0
+      if (!item.statsCounted) {
+        item.statsCounted = true
+        this.stats.fileDone(item)
+      }
       this.emit('item-done', item)
       if (item.status === 'seeding') {
         this.markDirty()
@@ -713,7 +731,29 @@ export class DownloadManager extends EventEmitter {
 
   tick () {
     for (const task of this.tasks.values()) task.tick?.()
+    this.countTraffic()
     this.emitState(false)
+  }
+
+  /** Feed bytes moved since the last tick into the statistics. */
+  countTraffic () {
+    let up = 0
+    let speed = 0
+    for (const task of this.tasks.values()) {
+      const item = task.item
+      const now = item.downloaded || 0
+      // First sight (or a restart from zero): set the baseline without counting.
+      if (item._counted === undefined || now < item._counted) item._counted = now
+      else if (now > item._counted) {
+        this.stats.addBytes(now - item._counted)
+        item._counted = now
+      }
+      const st = task.stats
+      speed += st.speed || 0
+      up += st.uploadSpeed || 0
+    }
+    this.stats.addUpload(up * 0.5)
+    this.stats.sample(speed, 0.5)
   }
 
   totals () {

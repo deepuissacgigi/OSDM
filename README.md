@@ -7,7 +7,9 @@ A download manager for Windows 10/11 that handles web and FTP downloads, BitTorr
 **Web downloads (HTTP/HTTPS)**
 - Up to 32 connections per file, with dynamic segment splitting: when a connection finishes, it takes over half of the biggest remaining piece
 - Pause and resume, including after a restart or crash. If a server dropped resume support or the file changed, the download starts over by itself
-- Automatic retries with back-off, timeouts, and a "refresh link" option for expired URLs that keeps your progress
+- Automatic retries with back-off, and again as soon as the internet comes back; a "refresh link" option for expired URLs keeps your progress
+- Checks free disk space before starting, and reserves big files instantly (sparse files)
+- Site rules: connections, speed limit and folder per website
 - File names taken from `Content-Disposition` (including UTF-8 names) or the URL, with the right extension added from the MIME type
 - Checksum check when a download finishes (MD5, SHA-1, SHA-256, SHA-512)
 - Batch links (`https://site/img[001-120].jpg`), several links at once, import/export of link lists
@@ -27,6 +29,8 @@ A download manager for Windows 10/11 that handles web and FTP downloads, BitTorr
 **Video and audio sites** (through [yt-dlp](https://github.com/yt-dlp/yt-dlp), installable in one click from Settings)
 - YouTube and over 1000 other sites; quality from 360p to 4K, or audio only (MP3)
 - Playlists, subtitles, and browser cookies for videos that need you to be signed in
+- HLS (`.m3u8`) and DASH (`.mpd`) streams found by the browser extension
+- yt-dlp and ffmpeg install in one click (checked against their published checksums), and yt-dlp keeps itself up to date
 - With ffmpeg installed: best video and audio merged into one file
 
 **Queue and app**
@@ -38,19 +42,39 @@ A download manager for Windows 10/11 that handles web and FTP downloads, BitTorr
 - Tray icon, taskbar progress, notifications, start with Windows, light and dark themes
 - Clipboard watching, drag and drop of links and `.torrent` files, keyboard shortcuts
 - Keeps the PC awake while downloading
+- Extracts zip, 7z, rar and tar archives when they finish (optional), using the `tar.exe` built into Windows
+- Optional Microsoft Defender scan of finished downloads; "open when done" per download
+- Pick links: list every file linked from a web page, filter by type, and download the ones you want (Ctrl+G)
+- Statistics: data downloaded per day, top sites, file types, average and fastest speed
 - Updates itself from GitHub Releases (the portable version tells you when a new release is out)
 
-**Browser extension** (Chrome, Edge, Brave, Opera, Vivaldi)
+**Browser extension** (Chrome, Edge, Firefox, Brave, Opera, Vivaldi)
 - Takes over browser downloads, and passes along cookies and the referrer so links that need a sign-in still work
-- Right-click: download a link, an image or video, all links, the selected links, or the video on the page
+- A **Download** button on videos, and a list of the videos and streams found on the page
+- Pick links from a page (or just the selected part) and choose which to download in the app
+- Right-click: download a link, an image or video, or the video on the page
 
 ## Install
 
-Run `OSDM-<version>-x64-nsis.exe` from `dist/`, or use the portable `OSDM-<version>-portable.exe`. The portable version keeps its data in an `OSDM-data` folder next to the exe.
+Download `OSDM-Setup-<version>.exe` from [Releases](https://github.com/deepuissacgigi/OSDM/releases/latest), or the portable `OSDM-<version>-portable.exe`, which keeps its data in an `OSDM-data` folder next to the exe.
+
+With a package manager:
+
+```powershell
+winget install OSDM.OSDM
+```
+
+```powershell
+scoop bucket add osdm https://github.com/deepuissacgigi/OSDM
+scoop install osdm/osdm
+```
+
+(Both are available once a release has been published with the manifests; see the release workflow.)
 
 ### Browser extension
-1. In OSDM open **Settings → Browser → Open extension folder**.
-2. Go to `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked**, and choose that folder.
+- **From the stores** (once listed): Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons. See [docs/STORES.md](docs/STORES.md).
+- **By hand, Chrome / Edge / Brave:** in the app open **Settings → Browser → Open extension folder**, then go to `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and choose that folder.
+- **By hand, Firefox:** run `npm run extension`, open `about:debugging` → This Firefox → **Load Temporary Add-on**, and pick `dist/extension/firefox/manifest.json` (temporary add-ons are removed when Firefox closes).
 
 ## Keyboard shortcuts
 
@@ -59,6 +83,7 @@ Run `OSDM-<version>-x64-nsis.exe` from `dist/`, or use the portable `OSDM-<versi
 | Ctrl+N | Add URL |
 | Ctrl+V | Add the links on the clipboard |
 | Ctrl+O | Open a .torrent file |
+| Ctrl+G | Pick links from a web page |
 | Ctrl+F | Search |
 | Space | Pause or resume the selected downloads |
 | Delete | Delete the selected downloads |

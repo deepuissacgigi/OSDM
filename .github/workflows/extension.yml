@@ -1,0 +1,63 @@
+name: Publish browser extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      stores:
+        description: 'Stores to upload to (comma separated: firefox, chrome, edge)'
+        default: 'firefox,chrome,edge'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+      CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+      CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+      CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+      EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+      EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+      EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+      STORES: ${{ inputs.stores }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build packages
+        run: node scripts/build-extension.js
+      - name: Check Firefox package
+        run: npx --yes web-ext@8 lint -s dist/extension/firefox --self-hosted=false
+
+      - name: Firefox Add-ons
+        if: contains(env.STORES, 'firefox') && env.AMO_JWT_ISSUER != ''
+        run: npx --yes web-ext@8 sign -s dist/extension/firefox --channel listed --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+
+      - name: Chrome Web Store
+        if: contains(env.STORES, 'chrome') && env.CHROME_REFRESH_TOKEN != ''
+        run: >
+          npx --yes chrome-webstore-upload-cli@3 --source dist/extension/osdm-extension-chrome-*.zip
+          --extension-id "$CHROME_EXTENSION_ID" --client-id "$CHROME_CLIENT_ID"
+          --client-secret "$CHROME_CLIENT_SECRET" --refresh-token "$CHROME_REFRESH_TOKEN"
+
+      - name: Microsoft Edge Add-ons
+        if: contains(env.STORES, 'edge') && env.EDGE_API_KEY != ''
+        run: |
+          set -e
+          ZIP=$(ls dist/extension/osdm-extension-chrome-*.zip)
+          API="https://api.addons.microsoftedge.microsoft.com/v1/products/$EDGE_PRODUCT_ID/submissions"
+          AUTH=(-H "Authorization: ApiKey $EDGE_API_KEY" -H "X-ClientID: $EDGE_CLIENT_ID")
+          curl -sf "${AUTH[@]}" -H "Content-Type: application/zip" --data-binary "@$ZIP" "$API/draft/package" -D headers.txt -o /dev/null
+          echo "Package uploaded"; sleep 20
+          curl -sf "${AUTH[@]}" -X POST -H "Content-Type: application/json" -d '{"notes":"Update from GitHub Actions"}' "$API"
+          echo "Submitted for review"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: extension-packages
+          path: dist/extension/*.zip

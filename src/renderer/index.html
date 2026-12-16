@@ -22,6 +22,7 @@
   <nav class="toolbar">
     <button class="tb primary" data-action="add" title="Add URL (Ctrl+N)"><i data-icon="plus"></i><span>Add URL</span></button>
     <button class="tb" data-action="add-torrent" title="Open .torrent file (Ctrl+O)"><i data-icon="magnet"></i><span>Torrent</span></button>
+    <button class="tb" data-action="grab" title="Pick links from a web page (Ctrl+G)"><i data-icon="scan"></i><span>Pick links</span></button>
     <div class="sep"></div>
     <button class="tb" data-action="resume" data-needs-sel title="Resume (Space)"><i data-icon="play"></i><span>Resume</span></button>
     <button class="tb" data-action="pause" data-needs-sel title="Pause (Space)"><i data-icon="pause"></i><span>Pause</span></button>
@@ -57,6 +58,8 @@
       <a data-filter="cat:Images"><i data-icon="cat-Images"></i>Images<b></b></a>
       <a data-filter="cat:Torrents"><i data-icon="cat-Torrents"></i>Torrents<b></b></a>
       <a data-filter="cat:Other"><i data-icon="cat-Other"></i>Other<b></b></a>
+      <div class="side-spacer"></div>
+      <button class="side-link" data-action="stats"><i data-icon="chart"></i>Statistics</button>
     </aside>
 
     <main class="main">

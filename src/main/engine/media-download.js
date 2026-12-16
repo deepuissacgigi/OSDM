@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import crypto from 'node:crypto'
 import { httpRequest } from './http-client.js'
 
 const MEDIA_HOSTS = [
@@ -18,6 +19,30 @@ export function isMediaSite (url) {
   } catch {
     return false
   }
+}
+
+/** Direct HLS (.m3u8) or DASH (.mpd) stream addresses. */
+export function isStreamUrl (url) {
+  try { return /\.(m3u8|mpd)$/i.test(new URL(url).pathname) } catch { return false }
+}
+
+/** Cookies in the Netscape cookies.txt format that yt-dlp reads. */
+export function netscapeCookies (jar) {
+  const lines = ['# Netscape HTTP Cookie File']
+  for (const c of jar || []) {
+    const domain = c.hostOnly ? c.domain.replace(/^\./, '') : (c.domain.startsWith('.') ? c.domain : '.' + c.domain)
+    lines.push([domain, c.hostOnly ? 'FALSE' : 'TRUE', c.path || '/', c.secure ? 'TRUE' : 'FALSE', String(Math.max(0, Math.floor(c.expires || 0))), c.name, c.value].join('\t'))
+  }
+  return lines.join('\n') + '\n'
+}
+
+/** SHA-256 for one file from a sha256sum-style list ("<hash>  <name>"). */
+export function checksumFor (sums, name) {
+  for (const line of String(sums).split(/\r?\n/)) {
+    const m = /^([a-f0-9]{64})\s+\*?(.+)$/i.exec(line.trim())
+    if (m && path.basename(m[2].trim()) === name) return m[1]
+  }
+  return null
 }
 
 export function findOnPath (exe) {
@@ -48,8 +73,9 @@ export class MediaTools {
   get ffmpeg () {
     const s = this.getSettings()
     if (s.ffmpegPath && fs.existsSync(s.ffmpegPath)) return s.ffmpegPath
-    const local = path.join(this.binDir, 'ffmpeg.exe')
-    if (fs.existsSync(local)) return local
+    for (const local of [path.join(this.binDir, 'ffmpeg', 'ffmpeg.exe'), path.join(this.binDir, 'ffmpeg.exe')]) {
+      if (fs.existsSync(local)) return local
+    }
     return findOnPath('ffmpeg.exe') || findOnPath('ffmpeg')
   }
 
@@ -61,28 +87,116 @@ export class MediaTools {
     })
   }
 
-  /** Download the official yt-dlp.exe release from GitHub. */
-  async installYtdlp (onProgress) {
-    await fs.promises.mkdir(this.binDir, { recursive: true })
-    const target = path.join(this.binDir, 'yt-dlp.exe')
-    const tmp = target + '.download'
+  /** yt-dlp.exe that this app installed (and may update). */
+  get ytdlpManaged () {
     const s = this.getSettings()
-    const { res } = await httpRequest('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', {
-      proxy: s.proxyEnabled ? s.proxy : null,
-      timeout: 60000
-    })
+    const local = path.join(this.binDir, 'yt-dlp.exe')
+    return !(s.ytdlpPath && fs.existsSync(s.ytdlpPath)) && fs.existsSync(local)
+  }
+
+  get ffmpegManaged () {
+    return fs.existsSync(path.join(this.binDir, 'ffmpeg', 'ffmpeg.exe'))
+  }
+
+  get requestOpts () {
+    const s = this.getSettings()
+    return { proxy: s.proxyEnabled ? s.proxy : null, timeout: 60000 }
+  }
+
+  /** Fetch a small text file (checksums, API answers). */
+  async fetchText (url, headers = {}) {
+    const { res } = await httpRequest(url, { ...this.requestOpts, headers: { 'User-Agent': 'OSDM', ...headers } })
+    if (res.statusCode !== 200) { res.resume(); throw new Error(`${new URL(url).hostname} responded ${res.statusCode}`) }
+    let text = ''
+    res.setEncoding('utf8')
+    for await (const chunk of res) text += chunk
+    return text
+  }
+
+  /** Download url to target, checking its SHA-256 against the published one. */
+  async fetchVerified (url, target, sha256, onProgress) {
+    await fs.promises.mkdir(path.dirname(target), { recursive: true })
+    const tmp = target + '.download'
+    const { res } = await httpRequest(url, this.requestOpts)
     if (res.statusCode !== 200) { res.resume(); throw new Error(`GitHub responded ${res.statusCode}`) }
     const total = Number(res.headers['content-length']) || 0
+    const hash = crypto.createHash('sha256')
     let got = 0
     const out = fs.createWriteStream(tmp)
-    for await (const chunk of res) {
-      got += chunk.length
-      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve))
-      onProgress?.(got, total)
+    try {
+      for await (const chunk of res) {
+        got += chunk.length
+        hash.update(chunk)
+        if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve))
+        onProgress?.(got, total)
+      }
+      await new Promise((resolve, reject) => out.end((err) => err ? reject(err) : resolve()))
+    } catch (err) {
+      out.destroy()
+      await fs.promises.rm(tmp, { force: true })
+      throw err
     }
-    await new Promise((resolve, reject) => out.end((err) => err ? reject(err) : resolve()))
+    const digest = hash.digest('hex')
+    if (sha256 && digest.toLowerCase() !== sha256.toLowerCase()) {
+      await fs.promises.rm(tmp, { force: true })
+      throw new Error('The download did not match its published checksum, so it was not installed')
+    }
+    await fs.promises.rm(target, { force: true })
     await fs.promises.rename(tmp, target)
     return target
+  }
+
+  /** Download the official yt-dlp.exe release from GitHub. */
+  async installYtdlp (onProgress) {
+    const base = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/'
+    const sums = await this.fetchText(base + 'SHA2-256SUMS')
+    const sha = checksumFor(sums, 'yt-dlp.exe')
+    if (!sha) throw new Error('Could not find the published checksum for yt-dlp.exe')
+    return this.fetchVerified(base + 'yt-dlp.exe', path.join(this.binDir, 'yt-dlp.exe'), sha, onProgress)
+  }
+
+  /** Newest yt-dlp version on GitHub, e.g. "2026.12.01". */
+  async latestYtdlp () {
+    const j = JSON.parse(await this.fetchText('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest', { Accept: 'application/vnd.github+json' }))
+    return String(j.tag_name || '').replace(/^v/, '')
+  }
+
+  /** Update yt-dlp if this app installed it and a newer one exists. Returns the new version or null. */
+  async updateYtdlp () {
+    if (!this.ytdlpManaged) return null
+    const [current, latest] = await Promise.all([this.version(), this.latestYtdlp()])
+    if (!latest || current === latest) return null
+    await this.installYtdlp()
+    return latest
+  }
+
+  /** Download ffmpeg + ffprobe (yt-dlp's own Windows builds) into binDir/ffmpeg. */
+  async installFfmpeg (onProgress, tar) {
+    if (!tar) throw new Error('Windows tar.exe was not found')
+    const base = 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/'
+    const name = 'ffmpeg-master-latest-win64-gpl-shared.zip'
+    const sha = checksumFor(await this.fetchText(base + 'checksums.sha256'), name)
+    if (!sha) throw new Error('Could not find the published checksum for ffmpeg')
+    const zip = path.join(this.binDir, name)
+    const work = path.join(this.binDir, 'ffmpeg-unpack')
+    const dest = path.join(this.binDir, 'ffmpeg')
+    try {
+      await this.fetchVerified(base + name, zip, sha, onProgress)
+      await fs.promises.rm(work, { recursive: true, force: true })
+      await fs.promises.mkdir(work, { recursive: true })
+      await new Promise((resolve, reject) => {
+        execFile(tar, ['-xf', zip, '-C', work], { windowsHide: true }, (err, _o, e) => err ? reject(new Error(String(e || err.message).trim())) : resolve())
+      })
+      const top = (await fs.promises.readdir(work))[0]
+      const bin = path.join(work, top || '', 'bin')
+      if (!fs.existsSync(path.join(bin, 'ffmpeg.exe'))) throw new Error('ffmpeg.exe was not in the download')
+      await fs.promises.rm(dest, { recursive: true, force: true })
+      await fs.promises.rename(bin, dest)
+      return path.join(dest, 'ffmpeg.exe')
+    } finally {
+      await fs.promises.rm(work, { recursive: true, force: true }).catch(() => {})
+      await fs.promises.rm(zip, { force: true }).catch(() => {})
+    }
   }
 
   /** Run yt-dlp -J to list title / formats for a URL. */
@@ -129,7 +243,7 @@ export class MediaDownload extends EventEmitter {
   get settings () { return this.ctx.settings }
   get stats () { return { speed: this.speed, connections: this.proc ? 1 : 0 } }
 
-  buildArgs (dir) {
+  buildArgs (dir, cookieFile = null) {
     const item = this.item
     const media = item.media || {}
     const tools = this.ctx.mediaTools
@@ -159,11 +273,14 @@ export class MediaDownload extends EventEmitter {
     }
     if (media.subtitles) args.push('--write-subs', '--sub-langs', 'en.*,live_chat-', '--embed-subs')
     if (item.referer) args.push('--referer', item.referer)
-    if (this.settings.userAgent) args.push('--user-agent', this.settings.userAgent)
+    const ua = item.headers?.['User-Agent'] || this.settings.userAgent
+    if (ua) args.push('--user-agent', ua)
     if (this.settings.proxyEnabled && this.settings.proxy) args.push('--proxy', /^\w+:\/\//.test(this.settings.proxy) ? this.settings.proxy : 'http://' + this.settings.proxy)
     const limit = item.speedLimit || this.settings.speedLimit
     if (limit > 0) args.push('-r', String(limit))
-    if (this.settings.mediaCookiesBrowser) args.push('--cookies-from-browser', this.settings.mediaCookiesBrowser)
+    // Cookies from the extension (the page's sign-in) win over reading a browser profile.
+    if (cookieFile) args.push('--cookies', cookieFile)
+    else if (this.settings.mediaCookiesBrowser) args.push('--cookies-from-browser', this.settings.mediaCookiesBrowser)
     args.push('--', item.url)
     return args
   }
@@ -187,7 +304,14 @@ export class MediaDownload extends EventEmitter {
     item.error = null
     this.emit('update')
 
-    const args = this.buildArgs(dir)
+    let cookieFile = null
+    if (item.cookieJar?.length) {
+      const cdir = path.join(this.ctx.mediaTools.binDir, '..', 'cookies')
+      await fs.promises.mkdir(cdir, { recursive: true })
+      cookieFile = path.join(cdir, `${item.id}.txt`)
+      await fs.promises.writeFile(cookieFile, netscapeCookies(item.cookieJar), { mode: 0o600 })
+    }
+    const args = this.buildArgs(dir, cookieFile)
     const proc = spawn(bin, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })
     this.proc = proc
     let lastErr = ''
@@ -247,6 +371,7 @@ export class MediaDownload extends EventEmitter {
       proc.on('error', (err) => { lastErr = err.message; resolve() })
       proc.on('close', (code) => {
         this.proc = null
+        if (cookieFile) fs.promises.rm(cookieFile, { force: true }).catch(() => {})
         this.speed = 0
         if (this.stopped) {
           if (item.status !== 'queued') item.status = 'paused'

@@ -12,6 +12,8 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "test": "node --test \"test/*.test.js\"",
+    "extension": "node scripts/build-extension.js",
+    "manifests": "node scripts/make-manifests.js",
     "icons": "node scripts/make-icon.js",
     "pack": "npm run icons && electron-builder --dir --publish never",
     "dist": "npm run icons && electron-builder --win nsis portable --publish never",
