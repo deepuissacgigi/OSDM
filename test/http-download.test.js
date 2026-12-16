@@ -137,7 +137,8 @@ test('unknown length (chunked) download gets mime extension', async () => {
 
 test('pause and resume continues where it left off', async () => {
   const dir = path.join(tmp, 'e')
-  const item = { id: 'e', url: base + '/ranged/file.bin?slow=20', downloaded: 0 }
+  // Throttled so the pause always lands mid-download, however fast the machine is.
+  const item = { id: 'e', url: base + '/ranged/file.bin?slow=20', downloaded: 0, speedLimit: 2 * 1024 * 1024 }
   const ctx = makeCtx(dir, { connections: 4 })
   const dl = new HttpDownload(item, ctx)
   const p = run(dl)
@@ -151,6 +152,7 @@ test('pause and resume continues where it left off', async () => {
   assert.equal(written, before)
 
   item.url = base + '/ranged/file.bin'
+  item.speedLimit = 0
   const r = await run(new HttpDownload(item, ctx))
   assert.equal(r, 'done')
   assert.equal(sha(item.path), SHA)
