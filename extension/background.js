@@ -103,7 +103,7 @@ async function collectLinks (tabId, selectionOnly) {
         const sel = window.getSelection()
         anchors = anchors.filter((a) => sel && sel.containsNode(a, true))
       }
-      return [...new Set(anchors.map((a) => a.href).filter((h) => /^(https?:|magnet:)/i.test(h)))]
+      return [...new Set(anchors.map((a) => a.href).filter((h) => /^(https?:|ftps?:|magnet:)/i.test(h)))]
     }
   })
   return res?.result || []

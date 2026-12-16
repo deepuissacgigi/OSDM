@@ -5,9 +5,10 @@ const INVOKE = new Set([
   'details', 'select-files', 'item-options', 'move', 'schedule', 'clear-completed', 'settings',
   'open-file', 'open-folder', 'open-path', 'open-external', 'copy', 'read-clipboard', 'choose-folder', 'choose-file',
   'probe', 'media-status', 'media-install', 'media-probe', 'export-list', 'import-list', 'open-log',
-  'open-data-dir', 'quit', 'show-extension-folder'
+  'open-data-dir', 'quit', 'show-extension-folder',
+  'update-status', 'update-check', 'update-download', 'update-install', 'open-releases'
 ])
-const EVENTS = new Set(['state', 'settings', 'prompt-add', 'select-files', 'theme', 'media-install-progress'])
+const EVENTS = new Set(['state', 'settings', 'prompt-add', 'select-files', 'theme', 'media-install-progress', 'update-status'])
 
 contextBridge.exposeInMainWorld('osdm', {
   invoke (channel, ...args) {

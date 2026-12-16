@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { HttpDownload } from './http-download.js'
+import { FtpDownload, isFtpUrl } from './ftp-download.js'
 import { TorrentDownload, TorrentClient, magnetInfoHash, magnetName } from './torrent-download.js'
 import { MediaDownload, MediaTools, isMediaSite } from './media-download.js'
 import { TokenBucket } from './throttle.js'
@@ -51,6 +52,8 @@ export function defaultSettings (downloadDir) {
     browserMinSize: 0,
     browserPort: 17788,
     notifications: true,
+    autoCheckUpdates: true,
+    autoDownloadUpdates: true,
     startWithWindows: false,
     startMinimized: false,
     closeToTray: true,
@@ -87,7 +90,7 @@ function snapshotOf (item, task) {
     addedAt: item.addedAt,
     completedAt: item.completedAt,
     uploaded: item.uploaded || 0,
-    resumable: item.type === 'http' ? !!item.resumable : true,
+    resumable: item.type === 'http' || item.type === 'ftp' ? !!item.resumable : true,
     order: item.order,
     speedLimit: item.speedLimit || 0,
     scheduled: !!item.scheduled
@@ -316,6 +319,20 @@ export class DownloadManager extends EventEmitter {
     if (isMagnet(url)) {
       return { ...base, type: 'torrent', magnet: url, infoHash: magnetInfoHash(url), filename: magnetName(url) || 'Magnet link', category: 'Torrents', autoSelect: !!opts.autoSelectFiles }
     }
+    if (isFtpUrl(url)) {
+      const filename = opts.filename ? sanitizeFilename(opts.filename) : null
+      return {
+        ...base,
+        type: 'ftp',
+        url,
+        filename,
+        connections: opts.connections || null,
+        checksum: opts.checksum && opts.checksum.value ? opts.checksum : null,
+        auth: opts.auth || null,
+        segments: [],
+        category: categoryFor(filename || filenameFromUrl(url) || '')
+      }
+    }
     if (!isHttpUrl(url)) return null
     if (/\.torrent(\?|$)/i.test(url) && opts.torrentAsFile !== true) {
       return { ...base, type: 'torrent', url, filename: (filenameFromUrl(url) || 'torrent').replace(/\.torrent$/i, ''), category: 'Torrents', autoSelect: !!opts.autoSelectFiles }
@@ -371,7 +388,7 @@ export class DownloadManager extends EventEmitter {
   startTask (item) {
     if (this.tasks.has(item.id)) return
     const ctx = this.taskContext()
-    const Cls = item.type === 'torrent' ? TorrentDownload : item.type === 'media' ? MediaDownload : HttpDownload
+    const Cls = item.type === 'torrent' ? TorrentDownload : item.type === 'media' ? MediaDownload : item.type === 'ftp' ? FtpDownload : HttpDownload
     const task = new Cls(item, ctx)
     this.tasks.set(item.id, task)
     delete item._priority
@@ -485,7 +502,7 @@ export class DownloadManager extends EventEmitter {
     if (task) { task._shuttingDown = true; task.pause(); this.tasks.delete(id) }
     if (item.tempPath) await fs.promises.rm(item.tempPath, { force: true }).catch(() => {})
     Object.assign(item, { status: 'queued', downloaded: 0, segments: [], error: null, completedAt: null, _priority: true })
-    if (item.type === 'http') { item.path = null; item.tempPath = null; item.size = -1 }
+    if (item.type === 'http' || item.type === 'ftp') { item.path = null; item.tempPath = null; item.size = -1 }
     if (item.type === 'torrent') { item.uploaded = 0; item.uploadedBase = 0 }
     this.markDirty()
     this.pump()
@@ -493,7 +510,7 @@ export class DownloadManager extends EventEmitter {
 
   refreshUrl (id, url) {
     const item = this.get(id)
-    if (!item || !isHttpUrl(url)) return false
+    if (!item || !(isHttpUrl(url) || isFtpUrl(url))) return false
     item.url = url
     item.error = null
     this.markDirty()
@@ -656,8 +673,8 @@ export class DownloadManager extends EventEmitter {
     if (!item) return null
     const task = this.tasks.get(id)
     const d = { ...snapshotOf(item, task) }
-    if (item.type === 'http') {
-      d.segments = (item.segments || []).map((s) => ({ start: s.start, end: s.end, pos: s.pos, active: !!(task && task.active && task.active.has(s)) }))
+    if (item.type === 'http' || item.type === 'ftp') {
+      d.segments = (item.segments || []).map((s) => ({ start: s.start, end: s.end, pos: s.pos, active: !!(task && ((task.active && task.active.has(s)) || (task.clients && task.clients.has(s)))) }))
       d.finalUrl = item.finalUrl
       d.mime = item.mime
       d.checksum = item.checksum

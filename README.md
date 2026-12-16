@@ -1,6 +1,6 @@
 # OSDM — Open Source Download Manager for Windows
 
-A download manager for Windows 10/11 that handles regular web downloads, BitTorrent and magnet links, and video sites, from one queue.
+A download manager for Windows 10/11 that handles web and FTP downloads, BitTorrent and magnet links, and video sites, from one queue.
 
 ## Features
 
@@ -12,6 +12,10 @@ A download manager for Windows 10/11 that handles regular web downloads, BitTorr
 - Checksum check when a download finishes (MD5, SHA-1, SHA-256, SHA-512)
 - Batch links (`https://site/img[001-120].jpg`), several links at once, import/export of link lists
 - Referrer, cookies, login, custom user agent, HTTP proxy
+
+**FTP and FTPS**
+- Several connections per file with resume (FTP `REST`), user name and password from the link or the add dialog
+- Explicit TLS (`ftps://host`) and implicit TLS (`ftps://host:990`)
 
 **BitTorrent**
 - Magnet links, `.torrent` files and `.torrent` URLs
@@ -34,6 +38,7 @@ A download manager for Windows 10/11 that handles regular web downloads, BitTorr
 - Tray icon, taskbar progress, notifications, start with Windows, light and dark themes
 - Clipboard watching, drag and drop of links and `.torrent` files, keyboard shortcuts
 - Keeps the PC awake while downloading
+- Updates itself from GitHub Releases (the portable version tells you when a new release is out)
 
 **Browser extension** (Chrome, Edge, Brave, Opera, Vivaldi)
 - Takes over browser downloads, and passes along cookies and the referrer so links that need a sign-in still work
@@ -68,24 +73,46 @@ Requires Node.js 20 or newer.
 npm install
 npm start          # run the app
 npm run dev        # run with logging to the console
-npm test           # engine tests (HTTP, torrent, queue)
+npm test           # engine tests (HTTP, FTP, torrent, queue)
 npm run dist       # build the installer and portable exe into dist/
+npm run release    # build and publish a GitHub release (needs GH_TOKEN)
 ```
 
 ### Layout
 
 ```
 src/main/engine/http-download.js     multi-connection HTTP engine
+src/main/engine/ftp-download.js      multi-connection FTP/FTPS engine
 src/main/engine/torrent-download.js  BitTorrent (WebTorrent)
 src/main/engine/media-download.js    yt-dlp integration
 src/main/engine/manager.js           queue, persistence, scheduler, categories
 src/main/main.js                     Electron app: window, tray, IPC, notifications, clipboard
+src/main/updater.js                  automatic updates (electron-updater)
 src/main/integration.js              local endpoint for the browser extension (127.0.0.1 only)
 src/renderer/                        user interface
 extension/                           browser extension (Manifest V3)
 ```
 
 App data (download list, settings, log, torrent metadata) is stored in `%APPDATA%\OSDM`.
+
+## Releases and automatic updates
+
+Installed copies of OSDM check `github.com/deepuissacgigi/OSDM` releases on startup and every 6 hours. They download new versions in the background and install them on the next restart. To publish a release:
+
+1. Bump `version` in `package.json` and commit.
+2. Push a tag: `git tag v1.0.1` then `git push --tags`.
+3. The GitHub workflow runs the tests, builds, signs (if a certificate is set up) and publishes the release together with the `latest.yml` file that the updater reads.
+
+The repository must be public, or the updater can't read releases.
+
+## Code signing
+
+Windows SmartScreen warns about unsigned installers. Signing is already set up: the build signs automatically when a certificate is available.
+
+1. Get a code-signing certificate as a `.pfx` file. A standard (OV) certificate from a CA such as Sectigo, DigiCert or SSL.com is about $200–400 a year. SmartScreen warnings fade as the signed app builds a reputation; an EV certificate removes them right away. Free options for open-source projects include SignPath Foundation.
+2. Local builds: set `CSC_LINK` to the .pfx path and `CSC_KEY_PASSWORD` to its password, then run `npm run dist`.
+3. GitHub builds: add the repository secrets `WIN_CSC_LINK` (the .pfx encoded as base64: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) and `WIN_CSC_KEY_PASSWORD`.
+4. Once releases are signed, add `"publisherName": ["<name on your certificate>"]` under `build.win` in `package.json`. The updater then refuses update files that aren't signed by you.
 
 ## Security
 

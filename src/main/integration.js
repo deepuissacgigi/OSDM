@@ -76,7 +76,7 @@ export class IntegrationServer {
       }
       let data
       try { data = JSON.parse(body) } catch { return this.send(res, 400, { error: 'bad json' }, origin) }
-      const urls = (Array.isArray(data.urls) ? data.urls : [data.url]).filter((u) => typeof u === 'string' && /^(https?:|magnet:)/i.test(u))
+      const urls = (Array.isArray(data.urls) ? data.urls : [data.url]).filter((u) => typeof u === 'string' && /^(https?:|ftps?:|magnet:)/i.test(u))
       if (!urls.length) return this.send(res, 400, { error: 'no urls' }, origin)
       try {
         const result = await this.onAdd({

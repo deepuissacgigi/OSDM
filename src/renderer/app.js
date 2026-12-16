@@ -278,7 +278,7 @@ async function refreshDetails (switched = false) {
   if (!d) { panel.hidden = true; return }
   panel.hidden = false
   const isTorrent = d.type === 'torrent'
-  $('[data-tab="segments"]').hidden = d.type !== 'http'
+  $('[data-tab="segments"]').hidden = d.type !== 'http' && d.type !== 'ftp'
   $('[data-tab="files"]').hidden = !isTorrent
   $('[data-tab="peers"]').hidden = !isTorrent
   if ($(`[data-tab="${state.detailTab}"]`).hidden) state.detailTab = 'general'
@@ -296,7 +296,7 @@ async function refreshDetails (switched = false) {
 function detailGeneral (body, d) {
   const left = d.size > 0 ? d.size - d.downloaded : null
   const rows = [
-    ['Status', STATUS_LABEL[d.status] + (d.error ? ' — ' + d.error : '')], ['Type', d.type === 'http' ? 'HTTP/HTTPS' : d.type === 'torrent' ? 'BitTorrent' : 'Video / audio (yt-dlp)'],
+    ['Status', STATUS_LABEL[d.status] + (d.error ? ' — ' + d.error : '')], ['Type', d.type === 'http' ? 'HTTP/HTTPS' : d.type === 'ftp' ? 'FTP/FTPS' : d.type === 'torrent' ? 'BitTorrent' : 'Video / audio (yt-dlp)'],
     ['Size', fmtBytes(d.size)], ['Downloaded', `${fmtBytes(d.downloaded)} (${Math.floor(progressOf(d) * 100)}%)`],
     ['Speed', fmtSpeed(d.speed) || '—'], ['Time left', fmtEta(d.eta) || '—'],
     ['Remaining', left != null ? fmtBytes(left) : '—'], ['Resume support', d.resumable ? 'Yes' : 'No']
@@ -372,7 +372,7 @@ function detailOptions (body, d) {
   const kb = d.speedLimit ? Math.round(d.speedLimit / 1024) : 0
   body.innerHTML = `<div class="row">
       <label class="field"><span>Speed limit for this download (KB/s, 0 = none)</span><input type="number" min="0" id="optLimit" value="${kb}"></label>
-      ${d.type === 'http' ? `<label class="field"><span>Connections</span><input type="number" min="1" max="32" id="optConns" value="${d.connectionsSetting || 8}"></label>` : ''}
+      ${d.type === 'http' || d.type === 'ftp' ? `<label class="field"><span>Connections</span><input type="number" min="1" max="32" id="optConns" value="${d.connectionsSetting || 8}"></label>` : ''}
       ${d.type === 'torrent' ? `<label class="field"><span>Stop seeding at ratio (0 = never)</span><input type="number" min="0" step="0.1" id="optRatio" value="${state.settings.torrentRatioLimit}"></label>` : ''}
     </div>
     ${d.type !== 'torrent' ? `<label class="field"><span>Download address (use "Refresh" when a link has expired; progress is kept)</span>
@@ -532,6 +532,7 @@ function openAddDialog (prefill = {}) {
       if (!lines.length) { box.innerHTML = '<span class="muted">Paste a link to see the file name and size.</span>'; return }
       if (lines.length > 1 || /\[\d+-\d+\]/.test(lines[0])) { box.innerHTML = `<span>${lines.length} links will be added.</span>`; return }
       const u = lines[0]
+      if (/^ftps?:/i.test(u)) { box.innerHTML = `${icon('file')}<span>FTP link — ${esc(decodeURIComponent(u.split('/').pop() || 'file'))}. Put the login under Advanced if the server needs one.</span>`; return }
       if (/^magnet:/i.test(u)) { box.innerHTML = `${icon('cat-Torrents')}<span>Magnet link — files can be chosen once metadata arrives.</span>`; return }
       let host = ''
       try { host = new URL(u).hostname } catch { box.classList.add('err'); box.textContent = 'This does not look like a valid link.'; return }
@@ -755,7 +756,11 @@ function openSettings (tab = 'general') {
     about: `<h4>About OSDM</h4>
       <p>OSDM ${esc(state.version)} — Open Source Download Manager for Windows.</p>
       <p class="hint">Multi-connection HTTP/HTTPS downloads with resume, BitTorrent and magnet links (WebTorrent), video sites (yt-dlp), scheduler, speed limits and browser integration.</p>
-      <div class="row"><button class="btn" id="abLog">Open log file</button><button class="btn" id="abData">Open data folder</button><button class="btn" id="abExport">Export links…</button><button class="btn" id="abImport">Import links…</button></div>`
+      <div class="probe" id="upStatus">Checking update status…</div>
+      <div class="row" style="margin-bottom:10px"><button class="btn primary" id="upCheck">Check for updates</button><button class="btn" id="upAction" hidden></button></div>
+      <label class="check"><input type="checkbox" data-k="autoCheckUpdates"> Check for updates automatically</label>
+      <label class="check"><input type="checkbox" data-k="autoDownloadUpdates"> Download updates in the background and install them when OSDM restarts</label>
+      <div class="row" style="margin-top:10px"><button class="btn" id="abLog">Open log file</button><button class="btn" id="abData">Open data folder</button><button class="btn" id="abExport">Export links…</button><button class="btn" id="abImport">Import links…</button></div>`
   }
   const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', torrents: 'BitTorrent', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
   const { el, close } = openModal(`
@@ -801,6 +806,7 @@ function openSettings (tab = 'general') {
       $('#bStatus', pane).textContent = state.integrationOk ? `listening on 127.0.0.1:${state.settings.browserPort}` : 'not running (port busy or turned off)'
     }
     if (name === 'about') {
+      setupUpdatePane(pane)
       $('#abLog', pane).onclick = () => api.invoke('open-log')
       $('#abData', pane).onclick = () => api.invoke('open-data-dir')
       $('#abExport', pane).onclick = () => api.invoke('export-list').then((ok) => ok && toast('Links exported', 'ok'))
@@ -820,6 +826,41 @@ function openSettings (tab = 'general') {
     toast('Settings saved', 'ok')
     close()
   }
+}
+
+function renderUpdateStatus (pane, st) {
+  const box = $('#upStatus', pane)
+  const action = $('#upAction', pane)
+  if (!box || !st) return
+  action.hidden = true
+  box.classList.toggle('err', st.state === 'error')
+  const text = {
+    idle: `You have OSDM ${st.current}.`,
+    dev: 'Updates are only available in the installed app (this is a development build).',
+    checking: 'Checking for updates…',
+    none: `OSDM ${st.current} is the latest version.`,
+    available: `OSDM ${st.version} is available (you have ${st.current}).`,
+    downloading: `Downloading OSDM ${st.version || ''}… ${st.percent || 0}%`,
+    downloaded: `OSDM ${st.version} is ready to install.`,
+    error: 'Could not check for updates: ' + (st.error || 'unknown error')
+  }[st.state] || ''
+  box.textContent = text
+  if (st.state === 'available') {
+    action.hidden = false
+    action.textContent = st.portable ? 'Open download page' : 'Download update'
+    action.onclick = () => api.invoke(st.portable ? 'open-releases' : 'update-download')
+  } else if (st.state === 'downloaded') {
+    action.hidden = false
+    action.textContent = 'Restart and install'
+    action.onclick = () => api.invoke('update-install')
+  }
+}
+
+async function setupUpdatePane (pane) {
+  renderUpdateStatus(pane, await api.invoke('update-status'))
+  const off = api.on('update-status', (st) => renderUpdateStatus(pane, st))
+  new MutationObserver((_m, obs) => { if (!document.body.contains(pane) || !pane.querySelector('#upStatus')) { off(); obs.disconnect() } }).observe(document.body, { childList: true, subtree: true })
+  $('#upCheck', pane).onclick = () => api.invoke('update-check')
 }
 
 async function setupMediaPane (pane) {
@@ -909,7 +950,7 @@ document.addEventListener('keydown', async (e) => {
     afterSelectionChange()
   } else if (e.ctrlKey && e.key.toLowerCase() === 'v') {
     const text = (await api.invoke('read-clipboard')).trim()
-    if (text) openAddDialog({ urls: text.split(/\s+/).filter((x) => /^(https?:|magnet:)/i.test(x)) })
+    if (text) openAddDialog({ urls: text.split(/\s+/).filter((x) => /^(https?:|ftps?:|magnet:)/i.test(x)) })
   } else if (e.key === 'Delete') confirmDelete()
   else if (e.key === ' ' && state.selected.size) {
     e.preventDefault()
@@ -943,7 +984,7 @@ window.addEventListener('drop', async (e) => {
   for (const p of torrents) await api.invoke('add', { torrentPath: p, start: 'now' })
   if (torrents.length) toast(`${torrents.length} torrent(s) added`, 'ok')
   const text = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')
-  const urls = (text || '').split(/\s+/).filter((x) => /^(https?:|magnet:)/i.test(x))
+  const urls = (text || '').split(/\s+/).filter((x) => /^(https?:|ftps?:|magnet:)/i.test(x))
   if (urls.length) openAddDialog({ urls })
 })
 
@@ -961,6 +1002,13 @@ api.on('settings', (s) => { state.settings = s; applyTheme(systemDark); renderSt
 api.on('theme', (t) => { systemDark = t === 'dark'; applyTheme(systemDark) })
 api.on('prompt-add', (data) => openAddDialog(data || {}))
 api.on('select-files', (payload) => openSelectFiles(payload))
+let announcedUpdate = null
+api.on('update-status', (st) => {
+  if (st.state === 'downloaded' && announcedUpdate !== st.version) {
+    announcedUpdate = st.version
+    toast(`OSDM ${st.version} is ready. Open Settings > About to restart and install it.`, 'ok')
+  }
+})
 
 async function init () {
   const r = await api.invoke('init')

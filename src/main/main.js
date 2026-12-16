@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { DownloadManager, ACTIVE } from './engine/manager.js'
 import { IntegrationServer } from './integration.js'
+import { Updater } from './updater.js'
 import { httpRequest } from './engine/http-client.js'
 import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES } from './engine/util.js'
+import { isFtpUrl } from './engine/ftp-download.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..', '..')
@@ -49,6 +51,7 @@ let tray = null
 let quitting = false
 let sleepBlocker = null
 let integration = null
+let updater = null
 let lastClipboard = ''
 const pendingPrompts = []
 
@@ -265,9 +268,9 @@ function handleArgs (argv) {
     if (isMagnet(a)) promptAdd({ urls: [a], source: 'shell' })
     else if (/^osdm:/i.test(a)) {
       const target = decodeURIComponent(a.replace(/^osdm:(\/\/)?/i, '').replace(/^add\/?\?url=/i, ''))
-      if (isHttpUrl(target) || isMagnet(target)) promptAdd({ urls: [target], source: 'shell' })
+      if (isHttpUrl(target) || isFtpUrl(target) || isMagnet(target)) promptAdd({ urls: [target], source: 'shell' })
     } else if (/\.torrent$/i.test(a) && fs.existsSync(a)) promptAdd({ torrentPath: a, source: 'shell' })
-    else if (isHttpUrl(a)) promptAdd({ urls: [a], source: 'shell' })
+    else if (isHttpUrl(a) || isFtpUrl(a)) promptAdd({ urls: [a], source: 'shell' })
   }
 }
 
@@ -277,7 +280,7 @@ const DL_EXT = new Set([...Object.values(CATEGORIES).flat().filter((e) => !['htm
 
 function looksDownloadable (text) {
   if (isMagnet(text)) return true
-  if (!isHttpUrl(text) || /\s/.test(text)) return false
+  if (!(isHttpUrl(text) || isFtpUrl(text)) || /\s/.test(text)) return false
   try {
     const u = new URL(text)
     const ext = path.extname(u.pathname).slice(1).toLowerCase()
@@ -384,6 +387,11 @@ function registerIpc () {
   h('open-log', () => shell.openPath(logFile))
   h('open-data-dir', () => shell.openPath(dataDir))
   h('quit', () => { quitting = true; app.quit() })
+  h('update-status', () => updater?.status)
+  h('update-check', () => updater?.check(true))
+  h('update-download', () => updater?.download())
+  h('update-install', () => { quitting = true; updater?.install() })
+  h('open-releases', () => shell.openExternal(updater.releasesUrl))
   h('show-extension-folder', () => shell.openPath(app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension')))
 }
 
@@ -440,6 +448,8 @@ app.whenReady().then(async () => {
   createWindow(!hidden)
   createTray()
   manager.startLoops()
+  updater = new Updater({ settings: () => manager.settings, send, log, notify })
+  updater.start()
 
   integration = new IntegrationServer({
     port: manager.settings.browserPort || 17788,
