@@ -1,0 +1,978 @@
+/* global icon, hydrateIcons */
+const api = window.osdm
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+
+const state = {
+  items: [],
+  byId: new Map(),
+  totals: { down: 0, up: 0, active: 0 },
+  settings: {},
+  filter: 'all',
+  search: '',
+  sort: { key: 'addedAt', desc: true },
+  selected: new Set(),
+  anchor: null,
+  detailTab: 'general',
+  detailsOpen: false,
+  version: '',
+  extensionDir: ''
+}
+const rowEls = new Map()
+
+// ---------------- formatting ----------------
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+function fmtBytes (b) {
+  if (b == null || b < 0) return '—'
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++ }
+  return `${b.toFixed(i && b < 100 ? 1 : 0)} ${u[i]}`
+}
+const fmtSpeed = (b) => (b > 0 ? fmtBytes(b) + '/s' : '')
+function fmtEta (s) {
+  if (s == null || !isFinite(s)) return ''
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`
+}
+function fmtDate (t) {
+  if (!t) return ''
+  const d = new Date(t)
+  const today = new Date()
+  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
+}
+const STATUS_LABEL = {
+  queued: 'Queued', connecting: 'Connecting', downloading: 'Downloading', verifying: 'Verifying', processing: 'Processing',
+  paused: 'Paused', completed: 'Completed', error: 'Failed', seeding: 'Seeding', scheduled: 'Scheduled', 'awaiting-selection': 'Choose files'
+}
+const ACTIVE = new Set(['connecting', 'downloading', 'verifying', 'processing', 'awaiting-selection'])
+const progressOf = (i) => (i.status === 'completed' || i.status === 'seeding' ? 1 : i.size > 0 ? i.downloaded / i.size : 0)
+
+// ---------------- theme ----------------
+
+function applyTheme (darkFromSystem) {
+  const t = state.settings.theme || 'system'
+  const dark = t === 'dark' || (t === 'system' && darkFromSystem)
+  document.documentElement.classList.toggle('dark', dark)
+}
+let systemDark = false
+
+// ---------------- toasts ----------------
+
+function toast (msg, kind = '') {
+  const el = document.createElement('div')
+  el.className = 'toast ' + kind
+  el.textContent = msg
+  $('#toasts').appendChild(el)
+  setTimeout(() => el.remove(), 4200)
+}
+
+// ---------------- list rendering ----------------
+
+function matchesFilter (i) {
+  const f = state.filter
+  if (f === 'active' && !ACTIVE.has(i.status)) return false
+  if (f === 'queued' && i.status !== 'queued') return false
+  if (f === 'completed' && !(i.status === 'completed' || i.status === 'seeding')) return false
+  if (f === 'paused' && i.status !== 'paused') return false
+  if (f === 'error' && i.status !== 'error') return false
+  if (f === 'seeding' && i.status !== 'seeding') return false
+  if (f === 'scheduled' && !(i.status === 'scheduled' || i.scheduled)) return false
+  if (f.startsWith('cat:') && i.category !== f.slice(4)) return false
+  if (state.search) {
+    const q = state.search.toLowerCase()
+    if (!String(i.filename).toLowerCase().includes(q) && !String(i.url).toLowerCase().includes(q)) return false
+  }
+  return true
+}
+
+function sortValue (i, key) {
+  if (key === 'progress') return progressOf(i)
+  if (key === 'eta') return i.eta ?? Infinity
+  if (key === 'filename') return String(i.filename || '').toLowerCase()
+  if (key === 'status') return STATUS_LABEL[i.status] || i.status
+  return i[key] ?? 0
+}
+
+function visibleItems () {
+  const { key, desc } = state.sort
+  return state.items.filter(matchesFilter).sort((a, b) => {
+    const x = sortValue(a, key)
+    const y = sortValue(b, key)
+    const r = x < y ? -1 : x > y ? 1 : 0
+    return desc ? -r : r
+  })
+}
+
+function buildRow (i) {
+  const tr = document.createElement('tr')
+  tr.dataset.id = i.id
+  tr.innerHTML = `
+    <td><div class="name">${icon('cat-' + (i.category || 'Other'), i.category || 'Other')}<span class="fn"></span></div></td>
+    <td class="num size"></td>
+    <td><div class="prog"><div class="bar"><div></div></div><small></small></div></td>
+    <td class="num speed"></td>
+    <td class="num eta"></td>
+    <td><span class="badge"></span></td>
+    <td class="num added"></td>`
+  tr.addEventListener('mousedown', (e) => onRowMouseDown(e, i.id))
+  tr.addEventListener('dblclick', () => onRowDblClick(i.id))
+  tr.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!state.selected.has(i.id)) selectOnly(i.id); showContextMenu(e.clientX, e.clientY) })
+  return tr
+}
+
+function updateRow (tr, i) {
+  const set = (sel, text) => { const el = tr.querySelector(sel); if (el.textContent !== text) el.textContent = text }
+  set('.fn', i.filename || i.url)
+  tr.querySelector('.fn').title = i.error ? `${i.filename}\n${i.error}` : i.filename
+  const cat = tr.querySelector('.name .ic')
+  if (!cat.classList.contains(i.category || 'Other')) cat.outerHTML = icon('cat-' + (i.category || 'Other'), i.category || 'Other')
+  set('.size', i.size > 0 ? fmtBytes(i.size) : (i.downloaded > 0 ? fmtBytes(i.downloaded) : '—'))
+  const p = progressOf(i)
+  const bar = tr.querySelector('.bar')
+  bar.classList.toggle('indet', ACTIVE.has(i.status) && !(i.size > 0))
+  bar.firstElementChild.style.width = (p * 100).toFixed(1) + '%'
+  set('.prog small', i.size > 0 || i.status === 'completed' ? Math.floor(p * 100) + '%' : '')
+  const speed = i.status === 'seeding' ? (i.uploadSpeed ? '↑ ' + fmtSpeed(i.uploadSpeed) : '') : fmtSpeed(i.speed)
+  set('.speed', speed)
+  set('.eta', ACTIVE.has(i.status) ? fmtEta(i.eta) : '')
+  const badge = tr.querySelector('.badge')
+  let label = STATUS_LABEL[i.status] || i.status
+  if (i.status === 'downloading' && i.type === 'torrent') label += ` (${i.peers} peers)`
+  else if (i.status === 'downloading' && i.connections > 1) label += ` ×${i.connections}`
+  if (badge.textContent !== label) badge.textContent = label
+  badge.className = 'badge ' + i.status
+  set('.added', fmtDate(i.addedAt))
+  tr.dataset.status = i.status
+  tr.classList.toggle('sel', state.selected.has(i.id))
+}
+
+function render () {
+  const tbody = $('#rows')
+  const list = visibleItems()
+  const ids = new Set(list.map((i) => i.id))
+  for (const [id, tr] of rowEls) {
+    if (!state.byId.has(id)) { tr.remove(); rowEls.delete(id) } else if (!ids.has(id)) tr.remove()
+  }
+  let prev = null
+  for (const i of list) {
+    let tr = rowEls.get(i.id)
+    if (!tr) { tr = buildRow(i); rowEls.set(i.id, tr) }
+    updateRow(tr, i)
+    const expected = prev ? prev.nextSibling : tbody.firstChild
+    if (expected !== tr) tbody.insertBefore(tr, expected)
+    prev = tr
+  }
+  $('#empty').hidden = list.length > 0
+  for (const id of [...state.selected]) if (!state.byId.has(id)) state.selected.delete(id)
+  renderCounts()
+  renderStatusBar()
+  updateToolbar()
+}
+
+function renderCounts () {
+  const c = { all: 0, active: 0, queued: 0, completed: 0, paused: 0, error: 0, seeding: 0, scheduled: 0 }
+  const cats = {}
+  for (const i of state.items) {
+    c.all++
+    if (ACTIVE.has(i.status)) c.active++
+    if (i.status === 'queued') c.queued++
+    if (i.status === 'completed' || i.status === 'seeding') c.completed++
+    if (i.status === 'paused') c.paused++
+    if (i.status === 'error') c.error++
+    if (i.status === 'seeding') c.seeding++
+    if (i.status === 'scheduled' || i.scheduled) c.scheduled++
+    cats[i.category] = (cats[i.category] || 0) + 1
+  }
+  for (const a of $$('#sidebar a')) {
+    const f = a.dataset.filter
+    const n = f.startsWith('cat:') ? cats[f.slice(4)] || 0 : c[f]
+    const b = a.querySelector('b')
+    const t = n ? String(n) : ''
+    if (b.textContent !== t) b.textContent = t
+  }
+}
+
+function renderStatusBar () {
+  const t = state.totals
+  $('#sDown').textContent = fmtBytes(t.down || 0) + '/s'
+  $('#sUp').textContent = fmtBytes(t.up || 0) + '/s'
+  $('#sActive').textContent = t.active ? `${t.active} active` : 'No active downloads'
+  const s = state.settings
+  const alt = $('#altSpeed')
+  alt.classList.toggle('on', !!s.altSpeedActive)
+  const limit = s.altSpeedActive ? s.speedLimitAlt : s.speedLimit
+  $('#altSpeedLabel').textContent = limit > 0 ? `Limit ${fmtBytes(limit)}/s` : 'No speed limit'
+}
+
+function updateToolbar () {
+  const sel = selectedItems()
+  for (const b of $$('[data-needs-sel]')) b.disabled = sel.length === 0
+  if (sel.length) {
+    $('[data-action="resume"]').disabled = !sel.some((i) => ['paused', 'error', 'scheduled', 'queued'].includes(i.status) || (i.type === 'torrent' && i.status === 'completed'))
+    $('[data-action="pause"]').disabled = !sel.some((i) => ACTIVE.has(i.status) || ['queued', 'seeding', 'scheduled'].includes(i.status))
+  }
+}
+
+const selectedItems = () => [...state.selected].map((id) => state.byId.get(id)).filter(Boolean)
+const selectedIds = () => selectedItems().map((i) => i.id)
+
+// ---------------- selection ----------------
+
+function selectOnly (id) {
+  state.selected = new Set([id])
+  state.anchor = id
+  afterSelectionChange()
+}
+
+function onRowMouseDown (e, id) {
+  if (e.button === 2 && state.selected.has(id)) return
+  if (e.shiftKey && state.anchor) {
+    const list = visibleItems().map((i) => i.id)
+    const a = list.indexOf(state.anchor)
+    const b = list.indexOf(id)
+    if (!e.ctrlKey) state.selected.clear()
+    for (let k = Math.min(a, b); k <= Math.max(a, b); k++) state.selected.add(list[k])
+  } else if (e.ctrlKey) {
+    if (state.selected.has(id)) state.selected.delete(id)
+    else state.selected.add(id)
+    state.anchor = id
+  } else {
+    state.selected = new Set([id])
+    state.anchor = id
+  }
+  afterSelectionChange()
+}
+
+function afterSelectionChange () {
+  for (const [id, tr] of rowEls) tr.classList.toggle('sel', state.selected.has(id))
+  updateToolbar()
+  if (state.selected.size === 1) {
+    state.detailsOpen = true
+    refreshDetails(true)
+  } else if (state.selected.size === 0) {
+    $('#details').hidden = true
+  }
+}
+
+function onRowDblClick (id) {
+  const i = state.byId.get(id)
+  if (!i) return
+  if (i.status === 'completed' || i.status === 'seeding') api.invoke('open-file', id).then((err) => { if (err) toast(err, 'err') })
+  else if (['paused', 'error', 'scheduled'].includes(i.status)) api.invoke('resume', [id])
+  else if (i.status === 'awaiting-selection') openTorrentFilesFor(id)
+}
+
+// ---------------- details panel ----------------
+
+let detailsTimer = null
+async function refreshDetails (switched = false) {
+  const id = state.selected.size === 1 ? [...state.selected][0] : null
+  const panel = $('#details')
+  if (!id || !state.detailsOpen) { panel.hidden = true; return }
+  const d = await api.invoke('details', id)
+  if (!d) { panel.hidden = true; return }
+  panel.hidden = false
+  const isTorrent = d.type === 'torrent'
+  $('[data-tab="segments"]').hidden = d.type !== 'http'
+  $('[data-tab="files"]').hidden = !isTorrent
+  $('[data-tab="peers"]').hidden = !isTorrent
+  if ($(`[data-tab="${state.detailTab}"]`).hidden) state.detailTab = 'general'
+  $$('#detailTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.detailTab))
+  const body = $('#detailsBody')
+  // Do not clobber inputs the user is editing.
+  if (!switched && body.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return
+  if (!switched && state.detailTab === 'options' && body.dataset.id === id) return
+  if (!switched && state.detailTab === 'files' && body.dataset.id === id && body.querySelector('.files-list') && body.dataset.filesDirty) return
+  body.dataset.id = id
+  const renderers = { general: detailGeneral, segments: detailSegments, files: detailFiles, peers: detailPeers, options: detailOptions }
+  renderers[state.detailTab](body, d)
+}
+
+function detailGeneral (body, d) {
+  const left = d.size > 0 ? d.size - d.downloaded : null
+  const rows = [
+    ['Status', STATUS_LABEL[d.status] + (d.error ? ' — ' + d.error : '')], ['Type', d.type === 'http' ? 'HTTP/HTTPS' : d.type === 'torrent' ? 'BitTorrent' : 'Video / audio (yt-dlp)'],
+    ['Size', fmtBytes(d.size)], ['Downloaded', `${fmtBytes(d.downloaded)} (${Math.floor(progressOf(d) * 100)}%)`],
+    ['Speed', fmtSpeed(d.speed) || '—'], ['Time left', fmtEta(d.eta) || '—'],
+    ['Remaining', left != null ? fmtBytes(left) : '—'], ['Resume support', d.resumable ? 'Yes' : 'No']
+  ]
+  if (d.type === 'torrent') rows.push(['Uploaded', fmtBytes(d.uploaded)], ['Ratio', (d.ratio || 0).toFixed(2)], ['Peers', String(d.peers)], ['Upload speed', fmtSpeed(d.uploadSpeed) || '—'])
+  rows.push(['Added', d.addedAt ? new Date(d.addedAt).toLocaleString() : '—'], ['Completed', d.completedAt ? new Date(d.completedAt).toLocaleString() : '—'])
+  let html = '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')
+  html += `<dt>Save to</dt><dd class="wrap"><code class="path">${esc(d.path || d.dir || '—')}</code></dd>`
+  html += `<dt>Address</dt><dd class="wrap"><code class="path">${esc(d.url)}</code></dd>`
+  if (d.infoHash) html += `<dt>Info hash</dt><dd class="wrap"><code class="path">${esc(d.infoHash)}</code></dd>`
+  if (d.referer) html += `<dt>Referrer</dt><dd class="wrap"><code class="path">${esc(d.referer)}</code></dd>`
+  body.innerHTML = html + '</dl>'
+}
+
+function detailSegments (body, d) {
+  const segs = d.segments || []
+  body.innerHTML = `<canvas class="seg-canvas"></canvas>
+    <table class="seg-table"><thead><tr><th>#</th><th>Range</th><th>Downloaded</th><th>State</th></tr></thead><tbody>
+    ${segs.map((s, n) => {
+      const len = s.end - s.start + 1
+      const done = Math.min(len, s.pos - s.start)
+      return `<tr><td>${n + 1}</td><td>${fmtBytes(s.start)} – ${fmtBytes(s.end + 1)}</td><td>${fmtBytes(done)} / ${fmtBytes(len)}</td><td>${s.pos > s.end ? 'Done' : s.active ? 'Receiving' : 'Waiting'}</td></tr>`
+    }).join('') || '<tr><td colspan="4" class="muted">No segment information (finished, not started, or server without range support).</td></tr>'}
+    </tbody></table>`
+  const c = body.querySelector('canvas')
+  const w = c.clientWidth * devicePixelRatio
+  const h = c.clientHeight * devicePixelRatio
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d')
+  const css = getComputedStyle(document.documentElement)
+  const total = d.size > 0 ? d.size : 1
+  if (d.status === 'completed') { ctx.fillStyle = css.getPropertyValue('--ok'); ctx.fillRect(0, 0, w, h); return }
+  for (const s of segs) {
+    const x = (s.start / total) * w
+    const doneW = ((s.pos - s.start) / total) * w
+    ctx.fillStyle = s.active ? css.getPropertyValue('--accent') : css.getPropertyValue('--muted')
+    ctx.fillRect(x, 0, Math.max(0, doneW), h)
+    ctx.fillStyle = css.getPropertyValue('--panel')
+    ctx.fillRect(x, 0, 1 * devicePixelRatio, h)
+  }
+}
+
+function detailFiles (body, d) {
+  const files = d.files || []
+  if (!files.length) { body.innerHTML = '<p class="muted">Waiting for torrent metadata…</p>'; return }
+  delete body.dataset.filesDirty
+  body.innerHTML = `<div class="row" style="margin-bottom:8px">
+      <button class="btn small" data-f="all">Select all</button><button class="btn small" data-f="none">Select none</button>
+      <div class="grow"></div><button class="btn small primary" data-f="apply">Apply selection</button></div>
+    <div class="files-list">${files.map((f) => `<label><input type="checkbox" data-idx="${f.index}" ${f.selected ? 'checked' : ''}>
+      <span title="${esc(f.path)}">${esc(f.path)}</span><small>${fmtBytes(f.downloaded)} / ${fmtBytes(f.length)}</small></label>`).join('')}</div>`
+  body.querySelectorAll('input').forEach((cb) => cb.addEventListener('change', () => { body.dataset.filesDirty = '1' }))
+  body.querySelector('[data-f="all"]').onclick = () => { body.querySelectorAll('input').forEach((x) => { x.checked = true }); body.dataset.filesDirty = '1' }
+  body.querySelector('[data-f="none"]').onclick = () => { body.querySelectorAll('input').forEach((x) => { x.checked = false }); body.dataset.filesDirty = '1' }
+  body.querySelector('[data-f="apply"]').onclick = async () => {
+    const idx = [...body.querySelectorAll('input:checked')].map((x) => Number(x.dataset.idx))
+    if (!idx.length) return toast('Select at least one file', 'err')
+    await api.invoke('select-files', d.id, idx)
+    delete body.dataset.filesDirty
+    toast('File selection updated', 'ok')
+  }
+}
+
+function detailPeers (body, d) {
+  const peers = d.peerList || []
+  body.innerHTML = `<table class="seg-table"><thead><tr><th>Address</th><th>Client</th><th>Type</th><th>Down</th><th>Up</th></tr></thead><tbody>
+    ${peers.map((p) => `<tr><td>${esc(p.address)}</td><td>${esc(p.client)}</td><td>${esc(p.type)}</td><td>${fmtSpeed(p.down)}</td><td>${fmtSpeed(p.up)}</td></tr>`).join('') ||
+    '<tr><td colspan="5" class="muted">No connected peers.</td></tr>'}</tbody></table>`
+}
+
+function detailOptions (body, d) {
+  const kb = d.speedLimit ? Math.round(d.speedLimit / 1024) : 0
+  body.innerHTML = `<div class="row">
+      <label class="field"><span>Speed limit for this download (KB/s, 0 = none)</span><input type="number" min="0" id="optLimit" value="${kb}"></label>
+      ${d.type === 'http' ? `<label class="field"><span>Connections</span><input type="number" min="1" max="32" id="optConns" value="${d.connectionsSetting || 8}"></label>` : ''}
+      ${d.type === 'torrent' ? `<label class="field"><span>Stop seeding at ratio (0 = never)</span><input type="number" min="0" step="0.1" id="optRatio" value="${state.settings.torrentRatioLimit}"></label>` : ''}
+    </div>
+    ${d.type !== 'torrent' ? `<label class="field"><span>Download address (use "Refresh" when a link has expired; progress is kept)</span>
+      <div class="row"><input type="text" id="optUrl" value="${esc(d.url)}" style="flex:1"><button class="btn" id="optUrlBtn">Refresh link</button></div></label>` : ''}
+    <button class="btn primary" id="optSave">Save options</button>`
+  body.querySelector('#optSave').onclick = async () => {
+    const patch = { speedLimit: Number($('#optLimit').value || 0) * 1024 }
+    if ($('#optConns')) patch.connections = Number($('#optConns').value)
+    if ($('#optRatio')) patch.ratioLimit = Number($('#optRatio').value)
+    await api.invoke('item-options', d.id, patch)
+    toast('Options saved', 'ok')
+  }
+  const urlBtn = body.querySelector('#optUrlBtn')
+  if (urlBtn) {
+    urlBtn.onclick = async () => {
+      const ok = await api.invoke('refresh-url', d.id, $('#optUrl').value.trim())
+      toast(ok ? 'Link updated. Resume the download to continue.' : 'That is not a valid http(s) link', ok ? 'ok' : 'err')
+    }
+  }
+}
+
+// ---------------- context menu ----------------
+
+function showContextMenu (x, y) {
+  const sel = selectedItems()
+  if (!sel.length) return
+  const one = sel.length === 1 ? sel[0] : null
+  const done = one && (one.status === 'completed' || one.status === 'seeding')
+  const entries = [
+    { label: 'Open', icon: 'file', disabled: !done, run: () => api.invoke('open-file', one.id).then((e) => e && toast(e, 'err')) },
+    { label: 'Open folder', icon: 'folder', disabled: !one, run: () => api.invoke('open-folder', one.id) },
+    '-',
+    { label: 'Resume', icon: 'play', run: () => api.invoke('resume', selectedIds()) },
+    { label: 'Pause', icon: 'pause', run: () => api.invoke('pause', selectedIds()) },
+    { label: 'Download again', icon: 'refresh', disabled: !one, run: () => api.invoke('redownload', one.id) },
+    { label: 'Add to scheduler', icon: 'clock', run: () => api.invoke('schedule', selectedIds(), true) },
+    { label: 'Remove from scheduler', icon: 'clock', run: () => api.invoke('schedule', selectedIds(), false) },
+    '-',
+    { label: 'Copy link', icon: 'link', run: () => api.invoke('copy', sel.map((i) => i.url).join('\r\n')) },
+    { label: 'Choose torrent files…', icon: 'list', disabled: !(one && one.type === 'torrent'), run: () => openTorrentFilesFor(one.id) },
+    { label: 'Properties', icon: 'gear', disabled: !one, run: () => { state.detailTab = 'options'; state.detailsOpen = true; refreshDetails(true) } },
+    '-',
+    { label: 'Move to top', icon: 'up', run: () => api.invoke('move', selectedIds(), 'top') },
+    { label: 'Move to bottom', icon: 'down', run: () => api.invoke('move', selectedIds(), 'bottom') },
+    '-',
+    { label: 'Delete…', icon: 'trash', danger: true, run: () => confirmDelete() }
+  ]
+  openMenu(x, y, entries)
+}
+
+function openMenu (x, y, entries) {
+  const m = $('#ctxMenu')
+  m.innerHTML = ''
+  for (const e of entries) {
+    if (e === '-') { m.appendChild(document.createElement('hr')); continue }
+    const b = document.createElement('button')
+    b.innerHTML = icon(e.icon) + `<span>${esc(e.label)}</span>`
+    b.disabled = !!e.disabled
+    if (e.danger) b.className = 'danger'
+    b.onclick = () => { closeMenu(); e.run() }
+    m.appendChild(b)
+  }
+  m.hidden = false
+  const r = m.getBoundingClientRect()
+  m.style.left = Math.min(x, innerWidth - r.width - 8) + 'px'
+  m.style.top = Math.min(y, innerHeight - r.height - 8) + 'px'
+}
+function closeMenu () { $('#ctxMenu').hidden = true }
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxMenu')) closeMenu() })
+window.addEventListener('blur', closeMenu)
+
+// ---------------- modals ----------------
+
+function openModal (html, { wide = false, onClose } = {}) {
+  const root = $('#modalRoot')
+  const bd = document.createElement('div')
+  bd.className = 'backdrop'
+  bd.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog">${html}</div>`
+  root.appendChild(bd)
+  hydrateIcons(bd)
+  const close = () => { bd.remove(); onClose?.() }
+  bd.addEventListener('mousedown', (e) => { if (e.target === bd) close() })
+  bd.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close))
+  bd.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } })
+  setTimeout(() => bd.querySelector('[autofocus]')?.focus(), 30)
+  return { el: bd, close }
+}
+const modalOpen = () => $('#modalRoot').children.length > 0
+
+// ---- Add download ----
+
+function openAddDialog (prefill = {}) {
+  const s = state.settings
+  const urls = (prefill.urls || []).join('\n')
+  const { el, close } = openModal(`
+    <header><h3>Add download</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
+    <div class="body">
+      <label class="field"><span>Links (one per line; magnet links and batch patterns like file[001-050].jpg work too)</span>
+        <textarea id="aUrls" autofocus spellcheck="false" placeholder="https://example.com/file.zip">${esc(urls)}</textarea></label>
+      ${prefill.torrentPath ? `<div class="probe">${icon('cat-Torrents')} <span>Torrent file: <b>${esc(prefill.torrentPath)}</b></span></div>` : ''}
+      <div class="probe" id="aProbe"><span class="muted">Paste a link to see the file name and size.</span></div>
+      <div class="row">
+        <label class="field"><span>Save to</span><div class="row"><input type="text" id="aDir" placeholder="Automatic (by category): ${esc(s.downloadDir)}" style="flex:1"><button class="btn" id="aBrowse">Browse…</button></div></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>File name (optional)</span><input type="text" id="aName" value="${esc(prefill.filename || '')}"></label>
+        <label class="field" style="flex:0 0 120px"><span>Connections</span><input type="number" id="aConns" min="1" max="32" value="${s.connections}"></label>
+      </div>
+      <div id="aMediaBox" hidden>
+        <div class="row">
+          <label class="field"><span>Video quality (yt-dlp)</span><select id="aQuality">
+            ${['best', '2160', '1440', '1080', '720', '480', '360', 'audio'].map((q) => `<option value="${q}" ${q === s.mediaQuality ? 'selected' : ''}>${q === 'best' ? 'Best available' : q === 'audio' ? 'Audio only (MP3)' : q + 'p'}</option>`).join('')}
+          </select></label>
+          <div class="field"><span>&nbsp;</span><label class="check"><input type="checkbox" id="aPlaylist"> Whole playlist</label></div>
+          <div class="field"><span>&nbsp;</span><label class="check"><input type="checkbox" id="aSubs"> Subtitles</label></div>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="aMedia"> Use the video downloader (for YouTube and other video sites)</label>
+      <details class="adv"><summary>Advanced: checksum, referrer, cookies, login</summary>
+        <div class="row">
+          <label class="field" style="flex:0 0 110px"><span>Checksum</span><select id="aAlgo"><option value="sha256">SHA-256</option><option value="sha1">SHA-1</option><option value="md5">MD5</option><option value="sha512">SHA-512</option></select></label>
+          <label class="field"><span>Expected hash (verified when finished)</span><input type="text" id="aHash" spellcheck="false"></label>
+        </div>
+        <label class="field"><span>Referrer</span><input type="text" id="aRef" value="${esc(prefill.referer || '')}"></label>
+        <label class="field"><span>Cookies</span><input type="text" id="aCookies" value="${esc(prefill.cookies || '')}"></label>
+        <div class="row">
+          <label class="field"><span>User name</span><input type="text" id="aUser" autocomplete="off"></label>
+          <label class="field"><span>Password</span><input type="password" id="aPass" autocomplete="off"></label>
+        </div>
+        <label class="field" style="max-width:240px"><span>Speed limit (KB/s, 0 = none)</span><input type="number" id="aLimit" min="0" value="0"></label>
+      </details>
+    </div>
+    <footer>
+      <button class="btn" id="aTorrent">${icon('magnet')} Open .torrent…</button>
+      <div class="grow"></div>
+      <button class="btn" id="aLater" title="Add paused">Add paused</button>
+      <button class="btn" id="aSched">Schedule</button>
+      <button class="btn primary" id="aStart">Download now</button>
+    </footer>`)
+
+  let torrentPath = prefill.torrentPath || null
+  const urlsEl = $('#aUrls', el)
+  const mediaCb = $('#aMedia', el)
+  const MEDIA = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv|x\.com|twitter\.com|tiktok\.com|instagram\.com|facebook\.com|soundcloud\.com|reddit\.com|bilibili\.com|bandcamp\.com|rumble\.com|streamable\.com)$/i
+  if (prefill.media) mediaCb.checked = true
+  const syncMedia = () => { $('#aMediaBox', el).hidden = !mediaCb.checked }
+  mediaCb.onchange = syncMedia
+
+  let probeTimer = null
+  let probeSeq = 0
+  const doProbe = () => {
+    clearTimeout(probeTimer)
+    probeTimer = setTimeout(async () => {
+      const lines = urlsEl.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+      const box = $('#aProbe', el)
+      box.classList.remove('err')
+      if (!lines.length) { box.innerHTML = '<span class="muted">Paste a link to see the file name and size.</span>'; return }
+      if (lines.length > 1 || /\[\d+-\d+\]/.test(lines[0])) { box.innerHTML = `<span>${lines.length} links will be added.</span>`; return }
+      const u = lines[0]
+      if (/^magnet:/i.test(u)) { box.innerHTML = `${icon('cat-Torrents')}<span>Magnet link — files can be chosen once metadata arrives.</span>`; return }
+      let host = ''
+      try { host = new URL(u).hostname } catch { box.classList.add('err'); box.textContent = 'This does not look like a valid link.'; return }
+      if (MEDIA.test(host)) {
+        mediaCb.checked = true
+        syncMedia()
+        box.innerHTML = `${icon('video')}<span>Video site detected — it will be downloaded with yt-dlp.</span>`
+        return
+      }
+      const seq = ++probeSeq
+      box.innerHTML = '<span class="muted">Checking link…</span>'
+      const r = await api.invoke('probe', u)
+      if (seq !== probeSeq) return
+      if (!r) { box.textContent = ''; return }
+      if (r.error) { box.classList.add('err'); box.textContent = 'Could not check the link: ' + r.error; return }
+      box.innerHTML = `${icon('file')}<span><b>${esc(r.filename || 'Unknown name')}</b> · ${r.size > 0 ? fmtBytes(r.size) : 'size unknown'} · ${r.resumable ? 'resume supported' : 'no resume support'}</span>`
+      if (!$('#aName', el).value && r.filename) $('#aName', el).placeholder = r.filename
+    }, 350)
+  }
+  urlsEl.addEventListener('input', doProbe)
+  if (urls) doProbe()
+  syncMedia()
+
+  $('#aBrowse', el).onclick = async () => {
+    const d = await api.invoke('choose-folder', $('#aDir', el).value || s.downloadDir)
+    if (d) $('#aDir', el).value = d
+  }
+  $('#aTorrent', el).onclick = async () => {
+    const files = await api.invoke('choose-file', [{ name: 'Torrent files', extensions: ['torrent'] }])
+    if (!files.length) return
+    close()
+    for (const f of files) await submit({ torrentPath: f, start: 'now' })
+  }
+
+  const submit = async (extra) => {
+    const opts = {
+      urls: extra.torrentPath ? [] : urlsEl.value,
+      torrentPath: extra.torrentPath || null,
+      dir: $('#aDir', el).value.trim() || null,
+      filename: $('#aName', el).value.trim() || null,
+      connections: Number($('#aConns', el).value) || null,
+      referer: $('#aRef', el).value.trim() || null,
+      cookies: $('#aCookies', el).value.trim() || null,
+      speedLimit: Number($('#aLimit', el).value || 0) * 1024,
+      start: extra.start,
+      title: prefill.title || null
+    }
+    const hash = $('#aHash', el).value.trim()
+    if (hash) opts.checksum = { algo: $('#aAlgo', el).value, value: hash }
+    const user = $('#aUser', el).value
+    if (user) opts.auth = { user, pass: $('#aPass', el).value }
+    if (mediaCb.checked) opts.media = { quality: $('#aQuality', el).value, playlist: $('#aPlaylist', el).checked, subtitles: $('#aSubs', el).checked }
+    else opts.forceHttp = true
+    if (prefill.userAgent) opts.headers = { 'User-Agent': prefill.userAgent }
+    let r = await api.invoke('add', opts)
+    if (r.duplicates.length && !r.added.length) {
+      if (confirm(`${r.duplicates.length === 1 ? 'This link is' : 'These links are'} already in the list:\n\n${r.duplicates.map((d) => d.filename || d.url).join('\n')}\n\nAdd again anyway?`)) {
+        r = await api.invoke('add', { ...opts, allowDuplicate: true })
+      } else return false
+    }
+    if (!r.added.length) { toast('Nothing was added. Check the links.', 'err'); return false }
+    toast(r.added.length === 1 ? 'Download added' : `${r.added.length} downloads added`, 'ok')
+    return true
+  }
+
+  const go = (start) => async () => {
+    if (!urlsEl.value.trim() && !torrentPath) { urlsEl.focus(); return }
+    if (await submit({ start, torrentPath })) close()
+  }
+  $('#aStart', el).onclick = go('now')
+  $('#aLater', el).onclick = go('paused')
+  $('#aSched', el).onclick = go('schedule')
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) go('now')() })
+}
+
+// ---- Torrent file selection ----
+
+let selectDialogFor = new Set()
+function openSelectFiles ({ id, name, files, size }) {
+  if (selectDialogFor.has(id)) return
+  selectDialogFor.add(id)
+  const { el, close } = openModal(`
+    <header><h3>Choose files to download</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
+    <div class="body">
+      <p class="hint"><b>${esc(name)}</b> · ${files.length} files · ${fmtBytes(size)}</p>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn small" id="sAll">Select all</button><button class="btn small" id="sNone">Select none</button>
+        <div class="grow"></div><span class="muted" id="sSum"></span>
+      </div>
+      <div class="sel-files">${files.map((f) => `<label><input type="checkbox" data-idx="${f.index}" data-len="${f.length}" ${f.selected !== false ? 'checked' : ''}>
+        <span title="${esc(f.path)}">${esc(f.path)}</span><small>${fmtBytes(f.length)}</small></label>`).join('')}</div>
+    </div>
+    <footer><div class="grow"></div><button class="btn" data-close>Later</button><button class="btn primary" id="sOk" autofocus>Download</button></footer>`,
+  { wide: true, onClose: () => selectDialogFor.delete(id) })
+  const boxes = $$('input[type=checkbox]', el)
+  const sum = () => {
+    const sel = boxes.filter((b) => b.checked)
+    $('#sSum', el).textContent = `${sel.length} selected · ${fmtBytes(sel.reduce((s, b) => s + Number(b.dataset.len), 0))}`
+  }
+  boxes.forEach((b) => b.addEventListener('change', sum))
+  $('#sAll', el).onclick = () => { boxes.forEach((b) => { b.checked = true }); sum() }
+  $('#sNone', el).onclick = () => { boxes.forEach((b) => { b.checked = false }); sum() }
+  sum()
+  $('#sOk', el).onclick = async () => {
+    const idx = boxes.filter((b) => b.checked).map((b) => Number(b.dataset.idx))
+    if (!idx.length) return toast('Select at least one file', 'err')
+    await api.invoke('select-files', id, idx)
+    close()
+  }
+}
+
+async function openTorrentFilesFor (id) {
+  const d = await api.invoke('details', id)
+  if (!d || !d.files || !d.files.length) return toast('Torrent metadata is not available yet', 'err')
+  openSelectFiles({ id, name: d.filename, files: d.files, size: d.totalSize })
+}
+
+// ---- Delete ----
+
+function confirmDelete () {
+  const ids = selectedIds()
+  if (!ids.length) return
+  const doDelete = (files) => api.invoke('remove', ids, files).then(() => { state.selected.clear(); afterSelectionChange() })
+  if (!state.settings.confirmDelete) return doDelete(false)
+  const names = selectedItems().slice(0, 5).map((i) => `<li>${esc(i.filename)}</li>`).join('')
+  const { el, close } = openModal(`
+    <header><h3>Delete ${ids.length === 1 ? 'download' : ids.length + ' downloads'}?</h3></header>
+    <div class="body"><ul style="margin:0 0 10px;padding-left:18px">${names}${ids.length > 5 ? `<li class="muted">and ${ids.length - 5} more</li>` : ''}</ul>
+      <label class="check"><input type="checkbox" id="dFiles"> Also delete downloaded files (they go to the Recycle Bin)</label></div>
+    <footer><div class="grow"></div><button class="btn" data-close>Cancel</button><button class="btn danger" id="dOk" autofocus>Delete</button></footer>`)
+  $('#dOk', el).onclick = () => { doDelete($('#dFiles', el).checked); close() }
+}
+
+// ---- Settings ----
+
+function openSettings (tab = 'general') {
+  const s = JSON.parse(JSON.stringify(state.settings))
+  const kb = (v) => Math.round((v || 0) / 1024)
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const panes = {
+    general: `<h4>General</h4>
+      <label class="field"><span>Theme</span><select data-k="theme"><option value="system">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="check"><input type="checkbox" data-k="startWithWindows"> Start OSDM when Windows starts</label>
+      <label class="check"><input type="checkbox" data-k="startMinimized"> Start minimized to the tray</label>
+      <label class="check"><input type="checkbox" data-k="closeToTray"> Closing the window keeps OSDM running in the tray</label>
+      <label class="check"><input type="checkbox" data-k="notifications"> Show notifications</label>
+      <label class="check"><input type="checkbox" data-k="clipboardMonitor"> Watch the clipboard for download links</label>
+      <label class="check"><input type="checkbox" data-k="preventSleep"> Keep the PC awake while downloading</label>
+      <label class="check"><input type="checkbox" data-k="confirmDelete"> Ask before deleting downloads</label>`,
+    downloads: `<h4>Downloads</h4>
+      <label class="field"><span>Default download folder</span><div class="row"><input type="text" data-k="downloadDir" style="flex:1"><button class="btn" data-browse="downloadDir">Browse…</button></div></label>
+      <label class="check"><input type="checkbox" data-k="useCategoryFolders"> Sort into sub-folders by category (Video, Music, Programs…)</label>
+      <div class="row">
+        <label class="field"><span>Downloads at the same time</span><input type="number" min="1" max="20" data-k="maxConcurrent"></label>
+        <label class="field"><span>Connections per download</span><input type="number" min="1" max="32" data-k="connections"></label>
+      </div>
+      <label class="field"><span>When a file with the same name exists</span><select data-k="onConflict"><option value="rename">Add a number to the new file</option><option value="overwrite">Overwrite it</option></select></label>
+      <label class="check"><input type="checkbox" data-k="autoStart"> Start new downloads right away</label>
+      <label class="check"><input type="checkbox" data-k="resumeOnStartup"> Resume unfinished downloads when OSDM starts</label>
+      <label class="field"><span>When all downloads finish (one time)</span><select data-k="afterQueue"><option value="none">Do nothing</option><option value="quit">Quit OSDM</option><option value="sleep">Sleep</option><option value="hibernate">Hibernate</option><option value="shutdown">Shut down</option></select></label>`,
+    connection: `<h4>Connection</h4>
+      <div class="row">
+        <label class="field"><span>Speed limit (KB/s, 0 = none)</span><input type="number" min="0" data-k="speedLimit" data-kb></label>
+        <label class="field"><span>Alternative limit (KB/s, turtle button)</span><input type="number" min="0" data-k="speedLimitAlt" data-kb></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>Retries per connection</span><input type="number" min="0" max="100" data-k="maxRetries"></label>
+        <label class="field"><span>Timeout (seconds)</span><input type="number" min="5" max="300" data-k="timeoutSec"></label>
+      </div>
+      <label class="check"><input type="checkbox" data-k="proxyEnabled"> Use an HTTP proxy</label>
+      <label class="field"><span>Proxy (host:port or http://user:pass@host:port)</span><input type="text" data-k="proxy" placeholder="127.0.0.1:8080"></label>
+      <label class="field"><span>Custom user agent (leave empty for default)</span><input type="text" data-k="userAgent"></label>
+      <label class="check"><input type="checkbox" data-k="allowInsecure"> Accept invalid HTTPS certificates (not recommended)</label>`,
+    torrents: `<h4>BitTorrent</h4>
+      <label class="field"><span>Folder for torrents (empty = Downloads\\Torrents)</span><div class="row"><input type="text" data-k="torrentDir" style="flex:1"><button class="btn" data-browse="torrentDir">Browse…</button></div></label>
+      <div class="row">
+        <label class="field"><span>Listening port (0 = random)</span><input type="number" min="0" max="65535" data-k="torrentPort"></label>
+        <label class="field"><span>Max peers per torrent</span><input type="number" min="5" max="500" data-k="torrentMaxPeers"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>Upload limit (KB/s, 0 = none)</span><input type="number" min="0" data-k="torrentUploadLimit" data-kb></label>
+        <label class="field"><span>Stop seeding at ratio (0 = never)</span><input type="number" min="0" step="0.1" data-k="torrentRatioLimit"></label>
+      </div>
+      <label class="check"><input type="checkbox" data-k="torrentSeed"> Seed after downloading</label>
+      <label class="check"><input type="checkbox" data-k="torrentAskFiles"> Let me choose files before a torrent starts</label>
+      <label class="check"><input type="checkbox" data-k="torrentDht"> Find peers with DHT</label>
+      <label class="check"><input type="checkbox" data-k="torrentUtp"> Use µTP connections</label>
+      <label class="check"><input type="checkbox" data-k="torrentUpnp"> Open the port on my router (UPnP / NAT-PMP)</label>
+      <label class="check"><input type="checkbox" data-k="torrentExtraTrackers"> Add popular public trackers</label>
+      <p class="hint">Port, DHT, µTP and UPnP changes take effect after restarting OSDM.</p>`,
+    media: `<h4>Video and audio sites</h4>
+      <p class="hint">OSDM uses <b>yt-dlp</b> for YouTube and over a thousand other sites. With <b>ffmpeg</b> installed it can merge the best video and audio and convert to MP3.</p>
+      <div class="probe" id="mStatus">Checking…</div>
+      <div class="row" style="margin-bottom:12px"><button class="btn primary" id="mInstall">Install / update yt-dlp</button><button class="btn" id="mFfmpeg">Get ffmpeg…</button></div>
+      <label class="check"><input type="checkbox" data-k="mediaAutoDetect"> Use the video downloader automatically for known video sites</label>
+      <label class="field"><span>Default quality</span><select data-k="mediaQuality">${['best', '2160', '1440', '1080', '720', '480', '360', 'audio'].map((q) => `<option value="${q}">${q === 'best' ? 'Best available' : q === 'audio' ? 'Audio only (MP3)' : q + 'p'}</option>`).join('')}</select></label>
+      <label class="field"><span>Use cookies from browser (for sign-in-only videos)</span><select data-k="mediaCookiesBrowser"><option value="">Don't use cookies</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="firefox">Firefox</option><option value="brave">Brave</option><option value="opera">Opera</option><option value="vivaldi">Vivaldi</option></select></label>
+      <label class="field"><span>yt-dlp path (optional)</span><input type="text" data-k="ytdlpPath"></label>
+      <label class="field"><span>ffmpeg path (optional)</span><input type="text" data-k="ffmpegPath"></label>`,
+    browser: `<h4>Browser integration</h4>
+      <p class="hint">Install the OSDM extension in Chrome, Edge, Brave or Opera to send downloads, links and videos to OSDM.</p>
+      <ol class="hint" style="padding-left:18px;line-height:1.7">
+        <li>Open <code class="path">chrome://extensions</code> (or <code class="path">edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
+        <li>Click <b>Load unpacked</b> and choose the extension folder: <button class="btn small" id="bFolder">Open extension folder</button></li>
+      </ol>
+      <label class="check"><input type="checkbox" data-k="browserIntegration"> Accept downloads from the browser extension</label>
+      <label class="check"><input type="checkbox" data-k="browserShowDialog"> Show the add dialog for downloads from the browser</label>
+      <div class="row">
+        <label class="field"><span>Ignore browser downloads smaller than (KB, 0 = take all)</span><input type="number" min="0" data-k="browserMinSize" data-kb></label>
+        <label class="field"><span>Local port</span><input type="number" min="1024" max="65535" data-k="browserPort"></label>
+      </div>
+      <p class="hint">Status: <b id="bStatus"></b></p>`,
+    scheduler: `<h4>Scheduler</h4>
+      <p class="hint">Scheduled downloads start at the start time and pause at the stop time. Use <b>Schedule</b> in the add dialog or "Add to scheduler" in the right-click menu.</p>
+      <label class="check"><input type="checkbox" data-k="scheduler.enabled"> Turn on the scheduler</label>
+      <div class="row">
+        <label class="field"><span>Start at</span><input type="time" data-k="scheduler.start"></label>
+        <label class="field"><span>Stop at</span><input type="time" data-k="scheduler.stop"></label>
+      </div>
+      <div class="field"><span>Days</span><div class="days">${days.map((d, n) => `<label><input type="checkbox" data-day="${n}" ${s.scheduler.days.includes(n) ? 'checked' : ''}> ${d}</label>`).join('')}</div></div>`,
+    about: `<h4>About OSDM</h4>
+      <p>OSDM ${esc(state.version)} — Open Source Download Manager for Windows.</p>
+      <p class="hint">Multi-connection HTTP/HTTPS downloads with resume, BitTorrent and magnet links (WebTorrent), video sites (yt-dlp), scheduler, speed limits and browser integration.</p>
+      <div class="row"><button class="btn" id="abLog">Open log file</button><button class="btn" id="abData">Open data folder</button><button class="btn" id="abExport">Export links…</button><button class="btn" id="abImport">Import links…</button></div>`
+  }
+  const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', torrents: 'BitTorrent', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
+  const { el, close } = openModal(`
+    <header><h3>Settings</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
+    <div class="body"><div class="settings">
+      <nav>${Object.keys(panes).map((k) => `<button data-pane="${k}">${names[k]}</button>`).join('')}</nav>
+      <div class="pane" id="setPane"></div>
+    </div></div>
+    <footer><div class="grow"></div><button class="btn" data-close>Cancel</button><button class="btn primary" id="setSave">Save</button></footer>`, { wide: true })
+
+  const getK = (k) => k.split('.').reduce((o, p) => o?.[p], s)
+  const setK = (k, v) => { const parts = k.split('.'); const last = parts.pop(); parts.reduce((o, p) => o[p], s)[last] = v }
+
+  const show = (name) => {
+    $$('[data-pane]', el).forEach((b) => b.classList.toggle('active', b.dataset.pane === name))
+    const pane = $('#setPane', el)
+    pane.innerHTML = panes[name]
+    for (const inp of $$('[data-k]', pane)) {
+      const v = getK(inp.dataset.k)
+      if (inp.type === 'checkbox') inp.checked = !!v
+      else if ('kb' in inp.dataset) inp.value = kb(v)
+      else inp.value = v ?? ''
+      inp.addEventListener('change', () => {
+        let val = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' ? Number(inp.value) : inp.value
+        if ('kb' in inp.dataset) val = Number(inp.value) * 1024
+        setK(inp.dataset.k, val)
+      })
+    }
+    for (const d of $$('[data-day]', pane)) {
+      d.addEventListener('change', () => {
+        s.scheduler.days = $$('[data-day]', pane).filter((x) => x.checked).map((x) => Number(x.dataset.day))
+      })
+    }
+    for (const b of $$('[data-browse]', pane)) {
+      b.onclick = async () => {
+        const dir = await api.invoke('choose-folder', getK(b.dataset.browse))
+        if (dir) { setK(b.dataset.browse, dir); pane.querySelector(`[data-k="${b.dataset.browse}"]`).value = dir }
+      }
+    }
+    if (name === 'media') setupMediaPane(pane)
+    if (name === 'browser') {
+      $('#bFolder', pane).onclick = () => api.invoke('show-extension-folder')
+      $('#bStatus', pane).textContent = state.integrationOk ? `listening on 127.0.0.1:${state.settings.browserPort}` : 'not running (port busy or turned off)'
+    }
+    if (name === 'about') {
+      $('#abLog', pane).onclick = () => api.invoke('open-log')
+      $('#abData', pane).onclick = () => api.invoke('open-data-dir')
+      $('#abExport', pane).onclick = () => api.invoke('export-list').then((ok) => ok && toast('Links exported', 'ok'))
+      $('#abImport', pane).onclick = async () => {
+        const text = await api.invoke('import-list')
+        if (text) { close(); openAddDialog({ urls: text.split(/\r?\n/).filter(Boolean) }) }
+      }
+    }
+  }
+  $$('[data-pane]', el).forEach((b) => { b.onclick = () => show(b.dataset.pane) })
+  show(tab)
+  $('#setSave', el).onclick = async () => {
+    const { windowBounds, ...patch } = s
+    state.settings = await api.invoke('settings', patch)
+    applyTheme(systemDark)
+    renderStatusBar()
+    toast('Settings saved', 'ok')
+    close()
+  }
+}
+
+async function setupMediaPane (pane) {
+  const status = $('#mStatus', pane)
+  const refresh = async () => {
+    const m = await api.invoke('media-status')
+    status.innerHTML = `${icon('video')}<span>yt-dlp: <b>${m.ytdlp ? esc(m.version || 'installed') : 'not installed'}</b> · ffmpeg: <b>${m.ffmpeg ? 'found' : 'not found'}</b></span>`
+  }
+  refresh()
+  $('#mFfmpeg', pane).onclick = () => api.invoke('open-external', 'https://www.gyan.dev/ffmpeg/builds/')
+  const btn = $('#mInstall', pane)
+  btn.onclick = async () => {
+    btn.disabled = true
+    const off = api.on('media-install-progress', ({ got, total }) => {
+      status.textContent = `Downloading yt-dlp… ${fmtBytes(got)}${total ? ' / ' + fmtBytes(total) : ''}`
+    })
+    try {
+      await api.invoke('media-install')
+      toast('yt-dlp installed', 'ok')
+    } catch (err) {
+      toast('Could not install yt-dlp: ' + err.message, 'err')
+    } finally {
+      off()
+      btn.disabled = false
+      refresh()
+    }
+  }
+}
+
+// ---------------- actions ----------------
+
+const actions = {
+  add: () => { if (!modalOpen()) openAddDialog() },
+  'add-torrent': async () => {
+    const files = await api.invoke('choose-file', [{ name: 'Torrent files', extensions: ['torrent'] }])
+    for (const f of files) await api.invoke('add', { torrentPath: f, start: 'now' })
+    if (files.length) toast(files.length === 1 ? 'Torrent added' : `${files.length} torrents added`, 'ok')
+  },
+  resume: () => api.invoke('resume', selectedIds()),
+  pause: () => api.invoke('pause', selectedIds()),
+  delete: () => confirmDelete(),
+  'move-up': () => api.invoke('move', selectedIds(), 'up'),
+  'move-down': () => api.invoke('move', selectedIds(), 'down'),
+  'resume-all': () => api.invoke('resume-all'),
+  'pause-all': () => api.invoke('pause-all'),
+  scheduler: () => { if (!modalOpen()) openSettings('scheduler') },
+  settings: () => { if (!modalOpen()) openSettings('general') }
+}
+$$('[data-action]').forEach((b) => b.addEventListener('click', () => actions[b.dataset.action]()))
+
+$$('#sidebar a').forEach((a) => a.addEventListener('click', () => {
+  $$('#sidebar a').forEach((x) => x.classList.toggle('active', x === a))
+  state.filter = a.dataset.filter
+  render()
+}))
+
+$$('.list th').forEach((th) => th.addEventListener('click', () => {
+  const key = th.dataset.sort
+  state.sort = { key, desc: state.sort.key === key ? !state.sort.desc : key !== 'filename' }
+  $$('.list th').forEach((x) => x.classList.remove('sorted', 'desc'))
+  th.classList.add('sorted')
+  if (state.sort.desc) th.classList.add('desc')
+  render()
+}))
+
+$('#search').addEventListener('input', (e) => { state.search = e.target.value.trim(); render() })
+$('#tableWrap').addEventListener('mousedown', (e) => {
+  if (!e.target.closest('tr') && e.button === 0) { state.selected.clear(); afterSelectionChange() }
+})
+$$('#detailTabs button').forEach((b) => b.addEventListener('click', () => { state.detailTab = b.dataset.tab; refreshDetails(true) }))
+$('#closeDetails').addEventListener('click', () => { state.detailsOpen = false; $('#details').hidden = true })
+$('#altSpeed').addEventListener('click', async () => {
+  state.settings = await api.invoke('settings', { altSpeedActive: !state.settings.altSpeedActive })
+  renderStatusBar()
+})
+
+// ---------------- keyboard ----------------
+
+document.addEventListener('keydown', async (e) => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)
+  if (modalOpen()) return
+  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openAddDialog() } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions['add-torrent']() } else if (e.ctrlKey && e.key === ',') { e.preventDefault(); openSettings() } else if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#search').focus() }
+  if (typing) return
+  if (e.ctrlKey && e.key.toLowerCase() === 'a') {
+    e.preventDefault()
+    state.selected = new Set(visibleItems().map((i) => i.id))
+    afterSelectionChange()
+  } else if (e.ctrlKey && e.key.toLowerCase() === 'v') {
+    const text = (await api.invoke('read-clipboard')).trim()
+    if (text) openAddDialog({ urls: text.split(/\s+/).filter((x) => /^(https?:|magnet:)/i.test(x)) })
+  } else if (e.key === 'Delete') confirmDelete()
+  else if (e.key === ' ' && state.selected.size) {
+    e.preventDefault()
+    const sel = selectedItems()
+    if (sel.some((i) => ACTIVE.has(i.status) || i.status === 'queued')) api.invoke('pause', selectedIds())
+    else api.invoke('resume', selectedIds())
+  } else if (e.key === 'Enter' && state.selected.size === 1) onRowDblClick([...state.selected][0])
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const list = visibleItems().map((i) => i.id)
+    if (!list.length) return
+    let n = list.indexOf(state.anchor)
+    n = e.key === 'ArrowDown' ? Math.min(list.length - 1, n + 1) : Math.max(0, n - 1)
+    selectOnly(list[n])
+    rowEls.get(list[n])?.scrollIntoView({ block: 'nearest' })
+  }
+})
+
+// ---------------- drag & drop ----------------
+
+let dragDepth = 0
+window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#dropOverlay').hidden = false })
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#dropOverlay').hidden = true } })
+window.addEventListener('dragover', (e) => e.preventDefault())
+window.addEventListener('drop', async (e) => {
+  e.preventDefault()
+  dragDepth = 0
+  $('#dropOverlay').hidden = true
+  const files = [...e.dataTransfer.files]
+  const torrents = files.map((f) => api.pathForFile(f)).filter((p) => /\.torrent$/i.test(p))
+  for (const p of torrents) await api.invoke('add', { torrentPath: p, start: 'now' })
+  if (torrents.length) toast(`${torrents.length} torrent(s) added`, 'ok')
+  const text = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')
+  const urls = (text || '').split(/\s+/).filter((x) => /^(https?:|magnet:)/i.test(x))
+  if (urls.length) openAddDialog({ urls })
+})
+
+// ---------------- events from main ----------------
+
+function applyState ({ items, totals }) {
+  state.items = items
+  state.byId = new Map(items.map((i) => [i.id, i]))
+  state.totals = totals
+  render()
+}
+
+api.on('state', applyState)
+api.on('settings', (s) => { state.settings = s; applyTheme(systemDark); renderStatusBar() })
+api.on('theme', (t) => { systemDark = t === 'dark'; applyTheme(systemDark) })
+api.on('prompt-add', (data) => openAddDialog(data || {}))
+api.on('select-files', (payload) => openSelectFiles(payload))
+
+async function init () {
+  const r = await api.invoke('init')
+  state.settings = r.settings
+  state.version = r.version
+  state.integrationOk = r.integrationOk
+  systemDark = r.dark
+  applyTheme(systemDark)
+  $('#sIntegration').textContent = r.integrationOk ? 'Browser integration on' : ''
+  $(`.list th[data-sort="addedAt"]`).classList.add('sorted', 'desc')
+  applyState(r)
+  clearInterval(detailsTimer)
+  detailsTimer = setInterval(() => { if (!$('#details').hidden) refreshDetails(false) }, 1000)
+}
+init()

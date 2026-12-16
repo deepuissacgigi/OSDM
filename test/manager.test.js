@@ -1,0 +1,73 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { DownloadManager } from '../src/main/engine/manager.js'
+
+const DATA = crypto.randomBytes(2 * 1024 * 1024)
+
+test('queue respects max concurrent, categorises, persists and finishes', { timeout: 30000 }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'osdm-mgr-'))
+  const server = http.createServer((req, res) => {
+    const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '')
+    const start = range ? Number(range[1]) : 0
+    const end = range && range[2] ? Number(range[2]) : DATA.length - 1
+    res.writeHead(range ? 206 : 200, { 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${DATA.length}` })
+    // trickle so several are "active" at once
+    let off = start
+    const tick = () => {
+      if (res.destroyed) return
+      if (off > end) return res.end()
+      const next = Math.min(end + 1, off + 256 * 1024)
+      res.write(DATA.subarray(off, next))
+      off = next
+      setTimeout(tick, 15)
+    }
+    tick()
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+
+  const mgr = new DownloadManager({ dataDir: path.join(tmp, 'data'), defaultDownloadDir: path.join(tmp, 'dl') })
+  mgr.load()
+  mgr.settings.maxConcurrent = 2
+  let maxSeen = 0
+  mgr.on('state', () => { maxSeen = Math.max(maxSeen, mgr.activeCount()) })
+  mgr.startLoops()
+
+  const done = new Promise((resolve) => mgr.on('queue-finished', resolve))
+  const { added, duplicates } = mgr.add({ urls: `${base}/f[1-4].zip\n${base}/song.mp3` })
+  assert.equal(added.length, 5)
+  assert.equal(duplicates.length, 0)
+  assert.equal(mgr.add({ urls: `${base}/f1.zip` }).duplicates.length, 1)
+  await done
+
+  assert.ok(maxSeen <= 2, 'max active ' + maxSeen)
+  for (const item of mgr.items) {
+    assert.equal(item.status, 'completed', item.filename + ' ' + item.error)
+    assert.ok(fs.readFileSync(item.path).equals(DATA))
+  }
+  assert.ok(mgr.items.find((i) => i.filename === 'song.mp3').path.includes(path.join('dl', 'Music')))
+  assert.ok(mgr.items.find((i) => i.filename === 'f1.zip').path.includes(path.join('dl', 'Compressed')))
+
+  await mgr.shutdown()
+  const saved = JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'downloads.json'), 'utf8'))
+  assert.equal(saved.length, 5)
+  assert.ok(!JSON.stringify(saved).includes('_busy'))
+  server.close()
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
+
+test('scheduler window including overnight ranges', () => {
+  const mgr = new DownloadManager({ dataDir: os.tmpdir(), defaultDownloadDir: os.tmpdir() })
+  mgr.settings.scheduler = { enabled: true, start: '23:00', stop: '06:00', days: [1] } // Monday night
+  const at = (d, h, m = 0) => new Date(2026, 11, 13 + d, h, m) // 2026-12-14 is a Monday (d=1)
+  assert.equal(mgr.inScheduleWindow(at(1, 23, 30)), true)
+  assert.equal(mgr.inScheduleWindow(at(2, 5, 59)), true) // Tuesday early morning, started Monday
+  assert.equal(mgr.inScheduleWindow(at(2, 6, 0)), false)
+  assert.equal(mgr.inScheduleWindow(at(1, 12, 0)), false)
+  assert.equal(mgr.inScheduleWindow(at(2, 23, 30)), false) // Tuesday not enabled
+})

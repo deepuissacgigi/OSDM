@@ -1,0 +1,482 @@
+import {
+  app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, clipboard,
+  nativeImage, nativeTheme, powerSaveBlocker
+} from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { execFile } from 'node:child_process'
+import { DownloadManager, ACTIVE } from './engine/manager.js'
+import { IntegrationServer } from './integration.js'
+import { httpRequest } from './engine/http-client.js'
+import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES } from './engine/util.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.join(__dirname, '..', '..')
+const ICON = path.join(ROOT, 'build', 'icon.png')
+const isDev = process.argv.includes('--dev')
+
+app.setAppUserModelId('org.osdm.app')
+
+// Portable build keeps its data next to the executable.
+if (process.env.PORTABLE_EXECUTABLE_DIR) {
+  app.setPath('userData', path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'OSDM-data'))
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+  process.exit(0)
+}
+
+const dataDir = app.getPath('userData')
+fs.mkdirSync(dataDir, { recursive: true })
+const logFile = path.join(dataDir, 'osdm.log')
+
+function log (msg) {
+  const line = `${new Date().toISOString()} ${msg}\n`
+  if (isDev) process.stdout.write(line)
+  try {
+    if (fs.existsSync(logFile) && fs.statSync(logFile).size > 5 * 1024 * 1024) fs.renameSync(logFile, logFile + '.1')
+    fs.appendFileSync(logFile, line)
+  } catch { /* ignore */ }
+}
+
+process.on('uncaughtException', (err) => log('uncaught: ' + (err.stack || err.message)))
+process.on('unhandledRejection', (err) => log('unhandled rejection: ' + (err?.stack || err)))
+
+let win = null
+let tray = null
+let quitting = false
+let sleepBlocker = null
+let integration = null
+let lastClipboard = ''
+const pendingPrompts = []
+
+const manager = new DownloadManager({
+  dataDir,
+  defaultDownloadDir: path.join(app.getPath('downloads'), 'OSDM'),
+  log,
+  trash: (p) => shell.trashItem(p)
+})
+manager.load()
+
+// ---------------- window ----------------
+
+function themeColors () {
+  const dark = manager.settings.theme === 'dark' || (manager.settings.theme === 'system' && nativeTheme.shouldUseDarkColors)
+  return dark ? { color: '#14161b', symbolColor: '#e6e8ee', bg: '#14161b' } : { color: '#f4f5f8', symbolColor: '#1d2129', bg: '#f4f5f8' }
+}
+
+function createWindow (show = true) {
+  const b = manager.settings.windowBounds || {}
+  const colors = themeColors()
+  win = new BrowserWindow({
+    width: b.width || 1180,
+    height: b.height || 720,
+    x: b.x,
+    y: b.y,
+    minWidth: 820,
+    minHeight: 500,
+    show: false,
+    icon: ICON,
+    backgroundColor: colors.bg,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: colors.color, symbolColor: colors.symbolColor, height: 40 },
+    webPreferences: {
+      preload: path.join(ROOT, 'src', 'preload', 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  })
+  if (b.maximized) win.maximize()
+  win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'))
+  win.once('ready-to-show', () => { if (show) win.show() })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.webContents.on('did-finish-load', () => {
+    while (pendingPrompts.length) win.webContents.send('prompt-add', pendingPrompts.shift())
+  })
+  const saveBounds = () => {
+    if (!win || win.isMinimized()) return
+    manager.settings.windowBounds = { ...(win.isMaximized() ? manager.settings.windowBounds : win.getBounds()), maximized: win.isMaximized() }
+  }
+  win.on('resize', saveBounds)
+  win.on('move', saveBounds)
+  win.on('close', (e) => {
+    saveBounds()
+    manager.saveSettings().catch(() => {})
+    if (!quitting && manager.settings.closeToTray) {
+      e.preventDefault()
+      win.hide()
+    }
+  })
+  win.on('closed', () => { win = null })
+}
+
+function showWindow () {
+  if (!win) createWindow()
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function send (channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+nativeTheme.on('updated', () => {
+  if (win && manager.settings.theme === 'system') {
+    const c = themeColors()
+    win.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor })
+    send('theme', nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
+  }
+})
+
+// ---------------- tray ----------------
+
+function createTray () {
+  const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })
+  tray = new Tray(img)
+  tray.setToolTip('OSDM')
+  tray.on('click', showWindow)
+  updateTrayMenu()
+}
+
+function updateTrayMenu () {
+  if (!tray) return
+  const s = manager.settings
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open OSDM', click: showWindow },
+    { label: 'Add URL…', click: () => { showWindow(); send('prompt-add', {}) } },
+    { type: 'separator' },
+    { label: 'Resume all', click: () => manager.resumeAll() },
+    { label: 'Pause all', click: () => manager.pauseAll() },
+    { label: 'Alternative speed limit', type: 'checkbox', checked: !!s.altSpeedActive, click: (mi) => manager.updateSettings({ altSpeedActive: mi.checked }).then(updateTrayMenu) },
+    { label: 'Watch clipboard', type: 'checkbox', checked: !!s.clipboardMonitor, click: (mi) => manager.updateSettings({ clipboardMonitor: mi.checked }) },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { quitting = true; app.quit() } }
+  ]))
+}
+
+function fmtSpeed (b) {
+  if (!b) return '0 B/s'
+  const u = ['B/s', 'KB/s', 'MB/s', 'GB/s']
+  let i = 0
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++ }
+  return `${b.toFixed(i ? 1 : 0)} ${u[i]}`
+}
+
+// ---------------- notifications ----------------
+
+function notify (title, body, onClick) {
+  if (!manager.settings.notifications || !Notification.isSupported()) return
+  const n = new Notification({ title, body, icon: ICON, silent: false })
+  if (onClick) n.on('click', onClick)
+  n.show()
+}
+
+manager.on('item-done', (item) => {
+  if (item.status === 'seeding' && item._notifiedDone) return
+  item._notifiedDone = true
+  notify('Download complete', item.filename || item.url, () => {
+    if (item.path && fs.existsSync(item.path)) shell.showItemInFolder(item.path)
+    else showWindow()
+  })
+})
+
+manager.on('item-failed', (item) => {
+  notify('Download failed', `${item.filename || item.url}\n${item.error || ''}`, showWindow)
+})
+
+manager.on('select-files', (payload) => {
+  send('select-files', payload)
+  if (win && !win.isVisible()) showWindow()
+  else if (win) win.flashFrame(true)
+})
+
+manager.on('queue-finished', () => {
+  const action = manager.settings.afterQueue
+  if (!action || action === 'none') return
+  log('queue finished, running action: ' + action)
+  manager.updateSettings({ afterQueue: 'none' }) // one-shot, like other download managers
+  if (action === 'quit') { quitting = true; app.quit() }
+  if (action === 'shutdown') {
+    notify('All downloads finished', 'Windows will shut down in 60 seconds. Run "shutdown /a" to cancel.')
+    execFile('shutdown', ['/s', '/t', '60', '/c', 'OSDM: all downloads finished'], { windowsHide: true })
+  }
+  if (action === 'sleep') {
+    execFile('powershell', ['-NoProfile', '-Command', "Add-Type -Assembly System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"], { windowsHide: true })
+  }
+  if (action === 'hibernate') execFile('shutdown', ['/h'], { windowsHide: true })
+})
+
+manager.on('state', (state) => {
+  send('state', state)
+  const { down, up, active, progress } = state.totals
+  if (win) {
+    if (active > 0 && progress >= 0) win.setProgressBar(progress)
+    else if (active > 0) win.setProgressBar(2, { mode: 'indeterminate' })
+    else win.setProgressBar(-1)
+  }
+  if (tray) tray.setToolTip(active ? `OSDM — ${active} active\n↓ ${fmtSpeed(down)}  ↑ ${fmtSpeed(up)}` : 'OSDM')
+  const busy = active > 0
+  if (busy && manager.settings.preventSleep && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension')
+  if ((!busy || !manager.settings.preventSleep) && sleepBlocker !== null) { powerSaveBlocker.stop(sleepBlocker); sleepBlocker = null }
+})
+
+manager.on('settings', (s) => {
+  send('settings', s)
+  updateTrayMenu()
+  if (win) {
+    const c = themeColors()
+    win.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor })
+  }
+})
+
+// ---------------- external adds (browser, clipboard, argv) ----------------
+
+async function externalAdd (req) {
+  const s = manager.settings
+  if (req.source === 'browser' && s.browserMinSize > 0 && req.fileSize > 0 && req.fileSize < s.browserMinSize) {
+    return { skipped: true }
+  }
+  const showDialog = req.source === 'browser' ? s.browserShowDialog : true
+  if (showDialog && !req.direct) {
+    promptAdd(req)
+    return { prompted: true }
+  }
+  return manager.add({ ...req, headers: req.userAgent ? { 'User-Agent': req.userAgent } : null })
+}
+
+function promptAdd (data) {
+  showWindow()
+  if (win.webContents.isLoading()) pendingPrompts.push(data)
+  else send('prompt-add', data)
+}
+
+function handleArgs (argv) {
+  const items = argv.slice(1).filter((a) => !a.startsWith('--') && a !== '.')
+  for (const a of items) {
+    if (isMagnet(a)) promptAdd({ urls: [a], source: 'shell' })
+    else if (/^osdm:/i.test(a)) {
+      const target = decodeURIComponent(a.replace(/^osdm:(\/\/)?/i, '').replace(/^add\/?\?url=/i, ''))
+      if (isHttpUrl(target) || isMagnet(target)) promptAdd({ urls: [target], source: 'shell' })
+    } else if (/\.torrent$/i.test(a) && fs.existsSync(a)) promptAdd({ torrentPath: a, source: 'shell' })
+    else if (isHttpUrl(a)) promptAdd({ urls: [a], source: 'shell' })
+  }
+}
+
+// ---------------- clipboard monitor ----------------
+
+const DL_EXT = new Set([...Object.values(CATEGORIES).flat().filter((e) => !['html', 'json', 'xml', 'md', 'txt', 'svg', 'csv'].includes(e)), 'torrent'])
+
+function looksDownloadable (text) {
+  if (isMagnet(text)) return true
+  if (!isHttpUrl(text) || /\s/.test(text)) return false
+  try {
+    const u = new URL(text)
+    const ext = path.extname(u.pathname).slice(1).toLowerCase()
+    return DL_EXT.has(ext)
+  } catch { return false }
+}
+
+function pollClipboard () {
+  if (!manager.settings.clipboardMonitor) return
+  let text = ''
+  try { text = clipboard.readText().trim() } catch { return }
+  if (!text || text === lastClipboard || text.length > 4000) return
+  lastClipboard = text
+  if (!looksDownloadable(text)) return
+  const name = isMagnet(text) ? 'Magnet link' : (filenameFromUrl(text) || text)
+  notify('Link copied', `Click to download ${name}`, () => promptAdd({ urls: [text], source: 'clipboard' }))
+}
+
+// ---------------- IPC ----------------
+
+function registerIpc () {
+  const h = (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args))
+
+  h('init', () => ({
+    items: manager.snapshot(),
+    totals: manager.totals(),
+    settings: manager.settings,
+    version: app.getVersion(),
+    dark: nativeTheme.shouldUseDarkColors,
+    dataDir,
+    extensionDir: app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension'),
+    integrationOk: !!integration?.server?.listening
+  }))
+  h('add', (opts) => manager.add(opts))
+  h('pause', (ids) => manager.pause(ids))
+  h('resume', (ids) => manager.resume(ids))
+  h('pause-all', () => manager.pauseAll())
+  h('resume-all', () => manager.resumeAll())
+  h('remove', (ids, deleteFiles) => manager.remove(ids, deleteFiles))
+  h('redownload', (id) => manager.redownload(id))
+  h('refresh-url', (id, url) => manager.refreshUrl(id, url))
+  h('details', (id) => manager.details(id))
+  h('select-files', (id, indexes) => manager.selectFiles(id, indexes))
+  h('item-options', (id, patch) => manager.setItemOptions(id, patch))
+  h('move', (ids, dir) => manager.move(ids, dir))
+  h('schedule', (ids, on) => manager.setScheduled(ids, on))
+  h('clear-completed', () => manager.clearCompleted())
+  h('settings', async (patch) => {
+    const before = manager.settings
+    const s = await manager.updateSettings(patch)
+    if ('startWithWindows' in patch) applyLoginItem()
+    if ('browserPort' in patch && patch.browserPort !== before.browserPort) await integration.restart(s.browserPort)
+    if ('browserIntegration' in patch) {
+      if (s.browserIntegration && !integration.server) await integration.start()
+      if (!s.browserIntegration) integration.stop()
+    }
+    return s
+  })
+  h('open-file', (id) => {
+    const item = manager.get(id)
+    if (item?.path && fs.existsSync(item.path)) return shell.openPath(item.path)
+    return 'File not found'
+  })
+  h('open-folder', (id) => {
+    const item = manager.get(id)
+    if (item?.path && fs.existsSync(item.path)) shell.showItemInFolder(item.path)
+    else if (item?.tempPath && fs.existsSync(item.tempPath)) shell.showItemInFolder(item.tempPath)
+    else shell.openPath(item?.dir || manager.settings.downloadDir)
+  })
+  h('open-path', (p) => shell.openPath(p))
+  h('open-external', (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url) })
+  h('copy', (text) => clipboard.writeText(String(text)))
+  h('read-clipboard', () => clipboard.readText())
+  h('choose-folder', async (current) => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: current || manager.settings.downloadDir })
+    return r.canceled ? null : r.filePaths[0]
+  })
+  h('choose-file', async (filters) => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters })
+    return r.canceled ? [] : r.filePaths
+  })
+  h('probe', (url) => probeUrl(url))
+  h('media-status', async () => ({
+    ytdlp: manager.mediaTools.ytdlp,
+    ffmpeg: manager.mediaTools.ffmpeg,
+    version: await manager.mediaTools.version()
+  }))
+  h('media-install', async () => {
+    await manager.mediaTools.installYtdlp((got, total) => send('media-install-progress', { got, total }))
+    return { ytdlp: manager.mediaTools.ytdlp, version: await manager.mediaTools.version() }
+  })
+  h('media-probe', (url) => manager.mediaTools.probe(url))
+  h('export-list', async () => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'osdm-links.txt', filters: [{ name: 'Text', extensions: ['txt'] }] })
+    if (r.canceled) return false
+    await fs.promises.writeFile(r.filePath, manager.items.map((i) => i.url || i.magnet).filter(Boolean).join('\r\n'))
+    return true
+  })
+  h('import-list', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Text', extensions: ['txt', 'lst'] }] })
+    if (r.canceled) return null
+    return fs.promises.readFile(r.filePaths[0], 'utf8')
+  })
+  h('open-log', () => shell.openPath(logFile))
+  h('open-data-dir', () => shell.openPath(dataDir))
+  h('quit', () => { quitting = true; app.quit() })
+  h('show-extension-folder', () => shell.openPath(app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension')))
+}
+
+/** Quick HEAD-like probe so the add dialog can show name and size. */
+async function probeUrl (url) {
+  if (!isHttpUrl(url)) return null
+  const s = manager.settings
+  try {
+    const { req, res, url: finalUrl } = await httpRequest(url, {
+      headers: { Range: 'bytes=0-0' },
+      timeout: 10000,
+      proxy: s.proxyEnabled ? s.proxy : null,
+      insecure: s.allowInsecure
+    })
+    req.destroy()
+    if (res.statusCode >= 400) return { error: `HTTP ${res.statusCode}` }
+    let size = -1
+    const cr = res.headers['content-range']
+    if (res.statusCode === 206 && cr) size = Number(/\/(\d+)/.exec(cr)?.[1] ?? -1)
+    else if (res.headers['content-length']) size = Number(res.headers['content-length'])
+    return {
+      filename: filenameFromDisposition(res.headers['content-disposition']) || filenameFromUrl(finalUrl),
+      size,
+      resumable: res.statusCode === 206,
+      mime: res.headers['content-type'] || null
+    }
+  } catch (err) {
+    return { error: err.message }
+  }
+}
+
+function applyLoginItem () {
+  if (!app.isPackaged) return
+  app.setLoginItemSettings({ openAtLogin: !!manager.settings.startWithWindows, args: ['--hidden'] })
+}
+
+// ---------------- app lifecycle ----------------
+
+app.on('second-instance', (_e, argv) => {
+  showWindow()
+  handleArgs(argv)
+})
+
+app.on('open-url', (e, url) => { e.preventDefault(); handleArgs(['', url]) })
+
+app.whenReady().then(async () => {
+  if (app.isPackaged) {
+    app.setAsDefaultProtocolClient('magnet')
+    app.setAsDefaultProtocolClient('osdm')
+  }
+  Menu.setApplicationMenu(null)
+  registerIpc()
+  const hidden = process.argv.includes('--hidden') || manager.settings.startMinimized
+  createWindow(!hidden)
+  createTray()
+  manager.startLoops()
+
+  integration = new IntegrationServer({
+    port: manager.settings.browserPort || 17788,
+    version: app.getVersion(),
+    onAdd: externalAdd,
+    log
+  })
+  if (manager.settings.browserIntegration) {
+    const ok = await integration.start()
+    if (!ok) log('browser integration port is busy')
+  }
+
+  try { lastClipboard = clipboard.readText().trim() } catch {}
+  setInterval(pollClipboard, 1200)
+  handleArgs(process.argv)
+  log(`OSDM ${app.getVersion()} started`)
+})
+
+app.on('window-all-closed', () => {
+  if (!manager.settings.closeToTray) { quitting = true; app.quit() }
+})
+
+let shutdownDone = false
+app.on('before-quit', async (e) => {
+  quitting = true
+  if (shutdownDone) return
+  e.preventDefault()
+  try {
+    integration?.stop()
+    await manager.saveSettings()
+    await manager.shutdown()
+  } catch (err) {
+    log('shutdown error: ' + err.message)
+  }
+  shutdownDone = true
+  tray?.destroy()
+  app.quit()
+})
+
+export { ACTIVE }

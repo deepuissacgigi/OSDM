@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>OSDM</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" class="logo"><rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent)"/><path d="M12 6v8m0 0-3.5-3.5M12 14l3.5-3.5M7.5 17.5h9" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>OSDM</span>
+    </div>
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+      <input id="search" type="search" placeholder="Search downloads  (Ctrl+F)" spellcheck="false">
+    </div>
+    <div class="titlebar-spacer"></div>
+  </header>
+
+  <nav class="toolbar">
+    <button class="tb primary" data-action="add" title="Add URL (Ctrl+N)"><i data-icon="plus"></i><span>Add URL</span></button>
+    <button class="tb" data-action="add-torrent" title="Open .torrent file (Ctrl+O)"><i data-icon="magnet"></i><span>Torrent</span></button>
+    <div class="sep"></div>
+    <button class="tb" data-action="resume" data-needs-sel title="Resume (Space)"><i data-icon="play"></i><span>Resume</span></button>
+    <button class="tb" data-action="pause" data-needs-sel title="Pause (Space)"><i data-icon="pause"></i><span>Pause</span></button>
+    <button class="tb" data-action="delete" data-needs-sel title="Delete (Del)"><i data-icon="trash"></i><span>Delete</span></button>
+    <div class="sep"></div>
+    <button class="tb icon-only" data-action="move-up" data-needs-sel title="Move up in queue"><i data-icon="up"></i></button>
+    <button class="tb icon-only" data-action="move-down" data-needs-sel title="Move down in queue"><i data-icon="down"></i></button>
+    <div class="sep"></div>
+    <button class="tb" data-action="resume-all" title="Resume all"><i data-icon="playall"></i><span>Start all</span></button>
+    <button class="tb" data-action="pause-all" title="Pause all"><i data-icon="stop"></i><span>Stop all</span></button>
+    <div class="grow"></div>
+    <button class="tb" data-action="scheduler" title="Scheduler"><i data-icon="clock"></i><span>Scheduler</span></button>
+    <button class="tb" data-action="settings" title="Settings (Ctrl+,)"><i data-icon="gear"></i><span>Settings</span></button>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-title">Status</div>
+      <a data-filter="all" class="active"><i data-icon="list"></i>All<b></b></a>
+      <a data-filter="active"><i data-icon="arrow"></i>Downloading<b></b></a>
+      <a data-filter="queued"><i data-icon="queue"></i>Queued<b></b></a>
+      <a data-filter="completed"><i data-icon="check"></i>Completed<b></b></a>
+      <a data-filter="paused"><i data-icon="pause"></i>Paused<b></b></a>
+      <a data-filter="error"><i data-icon="alert"></i>Failed<b></b></a>
+      <a data-filter="seeding"><i data-icon="upload"></i>Seeding<b></b></a>
+      <a data-filter="scheduled"><i data-icon="clock"></i>Scheduled<b></b></a>
+      <div class="side-title">Categories</div>
+      <a data-filter="cat:Compressed"><i data-icon="cat-Compressed"></i>Compressed<b></b></a>
+      <a data-filter="cat:Documents"><i data-icon="cat-Documents"></i>Documents<b></b></a>
+      <a data-filter="cat:Music"><i data-icon="cat-Music"></i>Music<b></b></a>
+      <a data-filter="cat:Video"><i data-icon="cat-Video"></i>Video<b></b></a>
+      <a data-filter="cat:Programs"><i data-icon="cat-Programs"></i>Programs<b></b></a>
+      <a data-filter="cat:Images"><i data-icon="cat-Images"></i>Images<b></b></a>
+      <a data-filter="cat:Torrents"><i data-icon="cat-Torrents"></i>Torrents<b></b></a>
+      <a data-filter="cat:Other"><i data-icon="cat-Other"></i>Other<b></b></a>
+    </aside>
+
+    <main class="main">
+      <div class="table-wrap" id="tableWrap">
+        <table class="list" id="list">
+          <colgroup>
+            <col style="width:auto"><col style="width:90px"><col style="width:170px"><col style="width:96px"><col style="width:80px"><col style="width:160px"><col style="width:96px">
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-sort="filename">Name</th>
+              <th data-sort="size" class="num">Size</th>
+              <th data-sort="progress">Progress</th>
+              <th data-sort="speed" class="num">Speed</th>
+              <th data-sort="eta" class="num">Time left</th>
+              <th data-sort="status">Status</th>
+              <th data-sort="addedAt" class="num">Added</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+          <h2>No downloads here</h2>
+          <p>Paste a link with <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop a link or .torrent file on this window, or click <b>Add URL</b>.</p>
+        </div>
+      </div>
+
+      <section class="details" id="details" hidden>
+        <div class="details-head">
+          <div class="tabs" id="detailTabs">
+            <button data-tab="general" class="active">General</button>
+            <button data-tab="segments">Connections</button>
+            <button data-tab="files">Files</button>
+            <button data-tab="peers">Peers</button>
+            <button data-tab="options">Options</button>
+          </div>
+          <button class="icon-btn" id="closeDetails" title="Close"><i data-icon="x"></i></button>
+        </div>
+        <div class="details-body" id="detailsBody"></div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <span class="stat"><i data-icon="down"></i><b id="sDown">0 B/s</b></span>
+    <span class="stat"><i data-icon="up"></i><b id="sUp">0 B/s</b></span>
+    <span class="stat" id="sActive">No active downloads</span>
+    <div class="grow"></div>
+    <button class="chip" id="altSpeed" title="Toggle alternative speed limit"><i data-icon="turtle"></i><span id="altSpeedLabel">Limit off</span></button>
+    <span class="stat muted" id="sIntegration"></span>
+  </footer>
+
+  <div class="menu" id="ctxMenu" hidden></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="drop-overlay" id="dropOverlay" hidden><div>Drop links or .torrent files to download</div></div>
+  <div class="modal-root" id="modalRoot"></div>
+
+  <script src="icons.js"></script>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
