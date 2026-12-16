@@ -98,7 +98,7 @@
         "provider": "github",
         "owner": "deepuissacgigi",
         "repo": "OSDM",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   },
