@@ -22,6 +22,10 @@ export function manifests () {
   const firefox = structuredClone(base)
   // Firefox runs MV3 backgrounds as event pages, not service workers.
   firefox.background = { scripts: ['rules.js', 'background.js'] }
+  // Firefox never shows the "allow all sites" prompt on its own and a download cannot be taken over without it
+  // (sign-in cookies are needed), so there the permission is requested at install time instead of optionally.
+  firefox.host_permissions = ['<all_urls>']
+  delete firefox.optional_host_permissions
   firefox.browser_specific_settings = {
     gecko: {
       id: FIREFOX_ID,
