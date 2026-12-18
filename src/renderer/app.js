@@ -19,6 +19,7 @@ const state = {
   extensionDir: ''
 }
 const rowEls = new Map()
+const t = (s) => window.osdmI18n?.t(s) ?? s
 
 // ---------------- formatting ----------------
 
@@ -53,6 +54,23 @@ const ACTIVE = new Set(['connecting', 'downloading', 'verifying', 'processing', 
 const progressOf = (i) => (i.status === 'completed' || i.status === 'seeding' ? 1 : i.size > 0 ? i.downloaded / i.size : 0)
 
 // ---------------- theme ----------------
+
+// Window background (Mica/acrylic) and accent colour.
+let look = { material: 'none', supportsMaterial: false, accent: '#2f6bff' }
+
+function applyLook (l) {
+  if (l) look = l
+  const root = document.documentElement
+  root.classList.toggle('see-through', look.material !== 'none')
+  const a = look.accent || '#2f6bff'
+  root.style.setProperty('--accent', a)
+  root.classList.add('accented')
+  // Dark text on light accents (yellow, light green), white on the rest.
+  const [r, g, b] = [1, 3, 5].map((n) => parseInt(a.slice(n, n + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  root.style.setProperty('--on-accent', lum > 0.4 ? '#111318' : '#ffffff')
+  drawSpeedGraph()
+}
 
 function applyTheme (darkFromSystem) {
   document.body.classList.toggle('compact', state.settings.density === 'compact')
@@ -109,13 +127,48 @@ function visibleItems () {
   })
 }
 
+// ---------------- thumbnails ----------------
+
+const thumbs = new Map() // id -> { key, url }
+const THUMB_CATS = new Set(['Video', 'Images', 'Music'])
+const wantsThumb = (i) => (i.hasFile && THUMB_CATS.has(i.category)) || !!i.thumbnail
+const thumbKey = (i) => `${i.hasFile ? 'f' : 'r'}|${i.thumbnail || ''}|${i.path || ''}`
+
+async function loadThumb (i, size = 96) {
+  const key = thumbKey(i) + '|' + size
+  const have = thumbs.get(i.id + ':' + size)
+  if (have && have.key === key) return have.url
+  thumbs.set(i.id + ':' + size, { key, url: have?.url || '' })
+  const url = await api.invoke('thumb', i.id, size).catch(() => null)
+  thumbs.set(i.id + ':' + size, { key, url: url || '' })
+  return url || ''
+}
+
+const thumbObserver = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue
+    const tr = e.target
+    const i = state.byId.get(tr.dataset.id)
+    if (i && wantsThumb(i)) showRowThumb(tr, i)
+  }
+}, { root: document.getElementById('tableWrap'), rootMargin: '200px' })
+
+async function showRowThumb (tr, i) {
+  const url = await loadThumb(i, 64)
+  const img = tr.querySelector('.thumb')
+  if (!img) return
+  if (url) { if (img.src !== url) img.src = url; img.hidden = false; tr.classList.add('has-thumb') } else { img.hidden = true; tr.classList.remove('has-thumb') }
+}
+
 function buildRow (i) {
   const tr = document.createElement('tr')
   tr.dataset.id = i.id
+  tr.id = 'row-' + i.id
+  tr.setAttribute('aria-selected', 'false')
   tr.innerHTML = `
-    <td data-col="name"><div class="name">${icon('cat-' + (i.category || 'Other'), i.category || 'Other')}<span class="fn"></span><span class="row-actions"></span></div></td>
+    <td data-col="name"><div class="name">${icon('cat-' + (i.category || 'Other'), i.category || 'Other')}<img class="thumb" alt="" hidden><span class="fn"></span><span class="row-actions"></span></div></td>
     <td data-col="size" class="num size"></td>
-    <td data-col="progress"><div class="prog"><div class="bar"><div></div></div><small></small></div></td>
+    <td data-col="progress"><div class="prog"><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div></div></div><small></small></div></td>
     <td data-col="speed" class="num speed"></td>
     <td data-col="eta" class="num eta"></td>
     <td data-col="status"><span class="badge"></span></td>
@@ -127,6 +180,8 @@ function buildRow (i) {
     const b = e.target.closest('button')
     if (b) rowAction(i.id, b.dataset.act)
   })
+  thumbObserver.observe(tr)
+  tr.draggable = true
   tr.addEventListener('mousedown', (e) => onRowMouseDown(e, i.id))
   tr.addEventListener('dblclick', () => onRowDblClick(i.id))
   tr.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!state.selected.has(i.id)) selectOnly(i.id); showContextMenu(e.clientX, e.clientY) })
@@ -174,6 +229,19 @@ function updateRow (tr, i) {
     actions.innerHTML = html
   }
   set('.added', fmtDate(i.addedAt))
+  if (tr.dataset.status && tr.dataset.status !== i.status && (i.status === 'completed' || i.status === 'seeding') && ACTIVE.has(tr.dataset.status)) {
+    tr.classList.add('just-done')
+    setTimeout(() => tr.classList.remove('just-done'), 1700)
+  }
+  if (wantsThumb(i) && tr.dataset.thumbKey !== thumbKey(i)) {
+    tr.dataset.thumbKey = thumbKey(i)
+    const r = tr.getBoundingClientRect()
+    if (r.bottom > 0 && r.top < innerHeight) showRowThumb(tr, i)
+  }
+  const pbar = tr.querySelector('.bar')
+  const pv = String(Math.floor(progressOf(i) * 100))
+  if (pbar.getAttribute('aria-valuenow') !== pv) { pbar.setAttribute('aria-valuenow', pv); pbar.setAttribute('aria-label', 'Progress ' + pv + '%') }
+  announceChange(tr, i)
   tr.dataset.status = i.status
   tr.classList.toggle('sel', state.selected.has(i.id))
 }
@@ -246,7 +314,10 @@ function setupColumnResizing () {
         applyColumns()
       }
     }))
-    entries.push('-', { label: 'Reset columns', icon: 'refresh', run: () => { colPrefs = { widths: {}, hidden: [] }; saveColumns(); applyColumns() } })
+    entries.push('-',
+      { label: 'Sort by queue order', icon: state.sort.key === 'order' ? 'check' : 'queue', run: () => setSort('order', false) },
+      { label: 'Group by date', icon: state.settings.groupByDate ? 'check' : 'clock', run: async () => { state.settings = await api.invoke('settings', { groupByDate: !state.settings.groupByDate }); render() } },
+      '-', { label: 'Reset columns', icon: 'refresh', run: () => { colPrefs = { widths: {}, hidden: [] }; saveColumns(); applyColumns() } })
     openMenu(e.clientX, e.clientY, entries)
   })
 }
@@ -312,6 +383,486 @@ function rowAction (id, act) {
   else if (act === 'files') openTorrentFilesFor(id)
 }
 
+// ---------------- date groups ----------------
+
+const groupEls = new Map()
+const collapsedGroups = new Set(JSON.parse(localStorage.getItem('osdm.collapsed') || '[]'))
+const grouping = () => !!state.settings.groupByDate && state.sort.key === 'addedAt'
+
+function groupOf (t) {
+  const now = new Date()
+  const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  if (t >= day0) return 'Today'
+  if (t >= day0 - 864e5) return 'Yesterday'
+  if (t >= day0 - 6 * 864e5) return 'Earlier this week'
+  const d = new Date(t)
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return 'Earlier this month'
+  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+}
+
+function groupEl (label, count) {
+  let tr = groupEls.get(label)
+  if (!tr) {
+    tr = document.createElement('tr')
+    tr.className = 'group'
+    tr.innerHTML = '<td colspan="7"><button class="group-btn" aria-expanded="true"><i class="chev"></i><span class="glabel"></span><b class="gcount"></b></button></td>'
+    tr.querySelector('.glabel').textContent = label
+    tr.querySelector('button').addEventListener('click', () => {
+      if (collapsedGroups.has(label)) collapsedGroups.delete(label)
+      else collapsedGroups.add(label)
+      localStorage.setItem('osdm.collapsed', JSON.stringify([...collapsedGroups]))
+      render()
+    })
+    groupEls.set(label, tr)
+  }
+  const collapsed = collapsedGroups.has(label)
+  tr.classList.toggle('collapsed', collapsed)
+  tr.querySelector('button').setAttribute('aria-expanded', String(!collapsed))
+  // Span only the columns on screen, or the table grows empty columns.
+  const span = String(visibleColumnCount())
+  const td = tr.firstElementChild
+  if (td.getAttribute('colspan') !== span) td.setAttribute('colspan', span)
+  const c = String(count)
+  if (tr.querySelector('.gcount').textContent !== c) tr.querySelector('.gcount').textContent = c
+  return tr
+}
+
+let colCountCache = { key: '', n: 7 }
+function visibleColumnCount () {
+  const key = innerWidth + '|' + colPrefs.hidden.join()
+  if (colCountCache.key !== key) colCountCache = { key, n: $$('.list th[data-col]').filter((th) => getComputedStyle(th).display !== 'none').length || 1 }
+  return colCountCache.n
+}
+
+/** Rows the user can actually see (not inside a collapsed group), in order. */
+function shownItems () {
+  const list = visibleItems()
+  if (!grouping() || !collapsedGroups.size) return list
+  return list.filter((i) => !collapsedGroups.has(groupOf(i.addedAt || 0)))
+}
+
+// ---------------- drag to reorder ----------------
+
+const DRAG_TYPE = 'application/x-osdm-ids'
+let dropTarget = null
+
+function clearDropMarks () {
+  if (dropTarget) dropTarget.classList.remove('drop-before', 'drop-after')
+  dropTarget = null
+}
+
+function setupRowDrag () {
+  const tbody = $('#rows')
+  tbody.addEventListener('dragstart', (e) => {
+    const tr = e.target.closest('tr[data-id]')
+    if (!tr) return
+    if (!state.selected.has(tr.dataset.id)) selectOnly(tr.dataset.id)
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(selectedIds()))
+    e.dataTransfer.effectAllowed = 'move'
+    document.body.classList.add('row-dragging')
+  })
+  tbody.addEventListener('dragend', () => { document.body.classList.remove('row-dragging'); clearDropMarks() })
+  tbody.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const tr = e.target.closest('tr[data-id]')
+    if (!tr) return
+    const r = tr.getBoundingClientRect()
+    const after = e.clientY > r.top + r.height / 2
+    if (dropTarget !== tr) clearDropMarks()
+    dropTarget = tr
+    tr.classList.toggle('drop-after', after)
+    tr.classList.toggle('drop-before', !after)
+  })
+  tbody.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const target = dropTarget
+    const after = target?.classList.contains('drop-after')
+    clearDropMarks()
+    document.body.classList.remove('row-dragging')
+    if (!target) return
+    const ids = JSON.parse(e.dataTransfer.getData(DRAG_TYPE) || '[]')
+    await api.invoke('move-to', ids, target.dataset.id, after)
+    if (state.sort.key !== 'order') {
+      setSort('order', false)
+      toast('Showing the list in queue order', 'ok')
+    }
+  })
+}
+
+function setSort (key, desc) {
+  state.sort = { key, desc }
+  $$('.list th').forEach((x) => x.classList.remove('sorted', 'desc'))
+  const th = $(`.list th[data-sort="${key}"]`)
+  if (th) { th.classList.add('sorted'); if (desc) th.classList.add('desc') }
+  render()
+}
+
+// ---------------- rename ----------------
+
+function startRename (id) {
+  const i = state.byId.get(id)
+  const tr = rowEls.get(id)
+  if (!i || !tr) return
+  if (i.type === 'torrent') { toast('Torrents keep the names chosen by their creator', 'err'); return }
+  if (i.type === 'media' && i.status !== 'completed') { toast('Video downloads can be renamed once they finish', 'err'); return }
+  tr.scrollIntoView({ block: 'nearest' })
+  const fn = tr.querySelector('.fn')
+  const input = document.createElement('input')
+  input.className = 'rename'
+  input.value = i.filename || ''
+  input.setAttribute('aria-label', 'New file name')
+  fn.hidden = true
+  fn.after(input)
+  input.focus()
+  const dot = input.value.lastIndexOf('.')
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length)
+  let done = false
+  const finish = async (save) => {
+    if (done) return
+    done = true
+    const name = input.value.trim()
+    input.remove()
+    fn.hidden = false
+    if (save && name && name !== i.filename) {
+      const err = await api.invoke('rename', id, name)
+      if (err) toast(err, 'err')
+    }
+    rowEls.get(id)?.focus?.()
+  }
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') finish(true)
+    else if (e.key === 'Escape') finish(false)
+  })
+  input.addEventListener('blur', () => finish(true))
+  for (const ev of ['mousedown', 'dblclick', 'click']) input.addEventListener(ev, (e) => e.stopPropagation())
+}
+
+// ---------------- per-download speed limit ----------------
+
+function openSpeedLimitMenu (x, y, ids) {
+  const items = ids.map((id) => state.byId.get(id)).filter(Boolean)
+  const current = items.length === 1 ? items[0].speedLimit || 0 : -1
+  const set = (v) => { for (const i of items) api.invoke('item-options', i.id, { speedLimit: v }) }
+  const opt = (label, v) => ({ label, icon: current === v ? 'check' : 'turtle', run: () => set(v) })
+  openMenu(x, y, [
+    opt('No limit', 0),
+    '-',
+    opt('256 KB/s', 256 * 1024), opt('512 KB/s', 512 * 1024), opt('1 MB/s', 1024 ** 2),
+    opt('2 MB/s', 2 * 1024 ** 2), opt('5 MB/s', 5 * 1024 ** 2), opt('10 MB/s', 10 * 1024 ** 2),
+    '-',
+    { label: 'Other…', icon: 'gear', run: () => openCustomLimit(items, current) }
+  ])
+}
+
+function openCustomLimit (items, current) {
+  const { el, close } = openModal(`
+    <header><h3>Speed limit</h3><button class="icon-btn" data-close aria-label="Close"><i data-icon="x"></i></button></header>
+    <div class="body"><label class="field"><span>Limit for ${items.length === 1 ? esc(items[0].filename) : items.length + ' downloads'} (KB/s, 0 = no limit)</span>
+      <input type="number" id="lim" min="0" value="${current > 0 ? Math.round(current / 1024) : 0}" autofocus></label></div>
+    <footer><div class="grow"></div><button class="btn" data-close>Cancel</button><button class="btn primary" id="limOk">Set limit</button></footer>`)
+  const ok = () => {
+    const v = Math.max(0, Number($('#lim', el).value) || 0) * 1024
+    for (const i of items) api.invoke('item-options', i.id, { speedLimit: v })
+    close()
+  }
+  $('#limOk', el).onclick = ok
+  $('#lim', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') ok() })
+}
+
+// ---------------- selection action bar ----------------
+
+function updateSelectionBar () {
+  const bar = $('#selBar')
+  const sel = selectedItems()
+  const show = sel.length >= 2
+  if (bar.hidden === show) bar.hidden = !show
+  if (!show) return
+  $('#selCount').textContent = `${sel.length} selected`
+  $('[data-sel="resume"]', bar).disabled = !sel.some((i) => ['paused', 'error', 'scheduled', 'queued'].includes(i.status))
+  $('[data-sel="pause"]', bar).disabled = !sel.some((i) => ACTIVE.has(i.status) || ['queued', 'seeding', 'scheduled'].includes(i.status))
+}
+
+async function moveSelectedToFolder () {
+  const ids = selectedIds()
+  if (!ids.length) return
+  const dir = await api.invoke('choose-folder', state.settings.downloadDir)
+  if (!dir) return
+  const r = await api.invoke('relocate', ids, dir)
+  if (r.errors.length) toast(r.errors[0], 'err')
+  if (r.moved) toast(`${r.moved} moved to ${dir}` + (r.skipped ? ` · ${r.skipped} still downloading or torrents, left in place` : ''), 'ok')
+  else if (r.skipped) toast('Downloads in progress and torrents cannot be moved', 'err')
+}
+
+function setupSelectionBar () {
+  const bar = $('#selBar')
+  bar.addEventListener('mousedown', (e) => e.stopPropagation())
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button')
+    if (!b) return
+    const act = b.dataset.sel
+    if (act === 'resume') actions.resume()
+    else if (act === 'pause') actions.pause()
+    else if (act === 'top') api.invoke('move', selectedIds(), 'top')
+    else if (act === 'folder') moveSelectedToFolder()
+    else if (act === 'limit') { const r = b.getBoundingClientRect(); openSpeedLimitMenu(r.left, r.top - 330, selectedIds()) }
+    else if (act === 'delete') confirmDelete()
+    else if (act === 'clear') { state.selected.clear(); afterSelectionChange() }
+  })
+}
+
+// ---------------- command palette (Ctrl+K) ----------------
+
+function paletteCommands () {
+  const one = state.selected.size === 1 ? state.byId.get([...state.selected][0]) : null
+  const any = state.selected.size > 0
+  const cmds = [
+    { label: 'Add download…', icon: 'plus', keys: 'Ctrl+N', run: () => openAddDialog() },
+    { label: 'Open torrent file…', icon: 'magnet', keys: 'Ctrl+O', run: () => actions['add-torrent']() },
+    { label: 'Pick links from a page…', icon: 'scan', keys: 'Ctrl+G', run: () => openGrabPrompt() },
+    { label: 'Resume all', icon: 'playall', run: () => actions['resume-all']() },
+    { label: 'Pause all', icon: 'pause', run: () => actions['pause-all']() },
+    { label: 'Statistics', icon: 'chart', run: () => openStats() },
+    { label: 'Activity log', icon: 'list', run: () => openActivity() },
+    { label: 'Open mini window', icon: 'arrow', run: () => api.invoke('mini-window', true) },
+    { label: (state.settings.altSpeedActive ? 'Turn off' : 'Turn on') + ' alternative speed limit', icon: 'turtle', run: () => $('#altSpeed').click() },
+    { label: 'Clear finished downloads from the list', icon: 'check', run: () => api.invoke('clear-completed') },
+    { label: 'Settings', icon: 'gear', keys: 'Ctrl+,', run: () => openSettings('general') },
+    { label: 'Settings: Appearance and language', icon: 'gear', run: () => openSettings('general') },
+    { label: 'Settings: Scheduler', icon: 'clock', run: () => openSettings('scheduler') },
+    { label: 'Settings: Site rules', icon: 'gear', run: () => openSettings('sites') },
+    { label: 'Settings: Browser extension', icon: 'link', run: () => openSettings('browser') },
+    { label: 'Theme: dark', icon: 'gear', run: () => api.invoke('settings', { theme: 'dark' }) },
+    { label: 'Theme: light', icon: 'gear', run: () => api.invoke('settings', { theme: 'light' }) },
+    { label: 'Theme: same as Windows', icon: 'gear', run: () => api.invoke('settings', { theme: 'system' }) },
+    { label: 'Sort by queue order', icon: 'queue', run: () => setSort('order', false) },
+    { label: 'Sort by date added', icon: 'clock', run: () => setSort('addedAt', true) },
+    { label: (state.settings.groupByDate ? 'Stop grouping' : 'Group') + ' the list by date', icon: 'list', run: async () => { state.settings = await api.invoke('settings', { groupByDate: !state.settings.groupByDate }); render() } }
+  ]
+  for (const a of $$('#sidebar a')) cmds.push({ label: t('Show') + ': ' + a.querySelector('.lbl').textContent.trim(), icon: 'list', run: () => a.click() })
+  if (any) {
+    cmds.push(
+      { label: 'Selected: resume', icon: 'play', run: () => actions.resume() },
+      { label: 'Selected: pause', icon: 'pause', run: () => actions.pause() },
+      { label: 'Selected: move to top of queue', icon: 'up', run: () => api.invoke('move', selectedIds(), 'top') },
+      { label: 'Selected: move to another folder…', icon: 'folder', run: () => moveSelectedToFolder() },
+      { label: 'Selected: speed limit…', icon: 'turtle', run: () => openCustomLimit(selectedItems(), -1) },
+      { label: 'Selected: delete…', icon: 'trash', keys: 'Del', run: () => confirmDelete() }
+    )
+  }
+  if (one) {
+    cmds.push(
+      { label: 'Selected: rename', icon: 'file', keys: 'F2', run: () => startRename(one.id) },
+      { label: 'Selected: open folder', icon: 'folder', run: () => api.invoke('open-folder', one.id) },
+      { label: 'Selected: copy address', icon: 'copy', run: () => api.invoke('copy', one.url) }
+    )
+  }
+  // Searching matches what is on screen, in the chosen language.
+  return cmds.map((c) => ({ ...c, label: t(c.label) }))
+}
+
+function scoreMatch (label, q) {
+  if (!q) return 1
+  const l = label.toLowerCase()
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  let score = 0
+  for (const w of words) {
+    const at = l.indexOf(w)
+    if (at < 0) return 0
+    score += at === 0 || /[\s:]/.test(l[at - 1]) ? 3 : 1
+  }
+  return score
+}
+
+function openPalette () {
+  if (modalOpen()) return
+  const cmds = paletteCommands()
+  const { el, close } = openModal(`
+    <div class="palette" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-owns="palList">
+      <div class="pal-input">${icon('scan')}<input id="palQ" placeholder="Type a command or the name of a download" aria-label="Command" aria-autocomplete="list" aria-controls="palList" autocomplete="off" spellcheck="false"></div>
+      <div class="pal-list" id="palList" role="listbox" aria-label="Commands"></div>
+      <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+    </div>`, { palette: true })
+  const input = $('#palQ', el)
+  const list = $('#palList', el)
+  let shown = []
+  let active = 0
+  const paint = () => {
+    const q = input.value.trim()
+    const scored = cmds.map((c) => ({ c, s: scoreMatch(c.label, q) })).filter((x) => x.s > 0)
+    if (q) scored.sort((a, b) => b.s - a.s)
+    shown = scored.map((x) => x.c).slice(0, 40)
+    if (q.length >= 2) {
+      const ql = q.toLowerCase()
+      const hits = state.items.filter((i) => String(i.filename || '').toLowerCase().includes(ql)).slice(0, 8)
+      for (const i of hits) shown.push({ file: true, label: i.filename, sub: STATUS_LABEL[i.status] || i.status, icon: 'cat-' + (i.category || 'Other'), run: () => revealItem(i.id) })
+    }
+    active = Math.min(active, Math.max(0, shown.length - 1))
+    list.innerHTML = shown.length
+      ? shown.map((c, n) => `<div class="pal-item${n === active ? ' active' : ''}" role="option" id="pal-${n}" aria-selected="${n === active}" data-n="${n}">${icon(c.icon)}<span class="grow${c.file ? ' no-i18n' : ''}">${esc(c.label)}</span>${c.sub ? `<small>${esc(c.sub)}</small>` : ''}${c.keys ? `<kbd>${esc(c.keys)}</kbd>` : ''}</div>`).join('')
+      : '<div class="pal-none">No matching commands</div>'
+    input.setAttribute('aria-activedescendant', shown.length ? 'pal-' + active : '')
+    list.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
+  }
+  const run = (n) => { const c = shown[n]; if (!c) return; close(); setTimeout(() => c.run(), 0) }
+  input.addEventListener('input', () => { active = 0; paint() })
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(shown.length - 1, active + 1); paint() } else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); paint() } else if (e.key === 'Enter') { e.preventDefault(); run(active) }
+  })
+  list.addEventListener('mousemove', (e) => { const it = e.target.closest('.pal-item'); if (it && Number(it.dataset.n) !== active) { active = Number(it.dataset.n); paint() } })
+  list.addEventListener('click', (e) => { const it = e.target.closest('.pal-item'); if (it) run(Number(it.dataset.n)) })
+  paint()
+  input.focus()
+}
+
+/** Show a download in the list: clear filters hiding it, open its group, select it. */
+function revealItem (id) {
+  const i = state.byId.get(id)
+  if (!i) return
+  if (!matchesFilter(i)) {
+    state.search = ''
+    $('#search').value = ''
+    if (!matchesFilter(i)) $('#sidebar a[data-filter="all"]').click()
+  }
+  if (grouping()) collapsedGroups.delete(groupOf(i.addedAt || 0))
+  render()
+  selectOnly(id)
+  rowEls.get(id)?.scrollIntoView({ block: 'center' })
+}
+
+// ---------------- activity log ----------------
+
+const ACT_META = {
+  added: ['plus', 'Added'], done: ['check', 'Finished'], failed: ['alert', 'Failed'], retry: ['refresh', 'Retrying'],
+  scan: ['scan', 'Scanned'], threat: ['alert', 'Threat found'], extracted: ['unpack', 'Extracted'], 'extract-failed': ['alert', 'Extraction failed'], info: ['list', 'Note']
+}
+const ACT_FILTERS = [['all', 'Everything'], ['done', 'Finished'], ['failed', 'Problems'], ['retry', 'Retries'], ['scan', 'Scans'], ['extracted', 'Extraction']]
+const actMatches = (f, e) => f === 'all' || e.kind === f || (f === 'failed' && ['failed', 'threat', 'extract-failed'].includes(e.kind)) || (f === 'scan' && e.kind === 'threat') || (f === 'extracted' && e.kind === 'extract-failed')
+let activityView = null
+
+async function openActivity () {
+  if (modalOpen()) return
+  let entries = await api.invoke('activity')
+  let filter = 'all'
+  const { el, close } = openModal(`
+    <header><h3>Activity</h3><button class="icon-btn" data-close aria-label="Close"><i data-icon="x"></i></button></header>
+    <div class="act-filters" role="tablist" aria-label="Show">${ACT_FILTERS.map(([k, l]) => `<button class="chip${k === 'all' ? ' on' : ''}" role="tab" aria-selected="${k === 'all'}" data-f="${k}">${l}</button>`).join('')}</div>
+    <div class="body act-body" id="actBody" role="log" aria-live="polite"></div>
+    <footer><button class="btn" id="actClear">Clear history</button><div class="grow"></div><button class="btn primary" data-close>Close</button></footer>`,
+  { wide: true, onClose: () => { activityView = null } })
+  const body = $('#actBody', el)
+  const paint = () => {
+    const list = entries.filter((e) => actMatches(filter, e)).reverse()
+    if (!list.length) { body.innerHTML = '<p class="muted act-empty">Nothing here yet. Finished, failed, retried, scanned and extracted downloads are listed here.</p>'; return }
+    let html = ''
+    let day = ''
+    for (const e of list.slice(0, 300)) {
+      const d = new Date(e.t).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+      if (d !== day) { day = d; html += `<h4 class="act-day">${esc(d)}</h4>` }
+      const [ic, label] = ACT_META[e.kind] || ACT_META.info
+      const exists = e.id && state.byId.has(e.id)
+      html += `<div class="act-row k-${esc(e.kind)}"${exists ? ` data-id="${esc(e.id)}" tabindex="0" role="button" aria-label="${esc(label + ': ' + e.name)}. Show in list"` : ''}>
+        ${icon(ic)}<time>${new Date(e.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+        <span class="act-kind">${esc(label)}</span><span class="act-name" title="${esc(e.name)}">${esc(e.name)}</span>
+        <span class="act-text" title="${esc(e.text)}">${esc(e.text)}</span></div>`
+    }
+    body.innerHTML = html
+  }
+  activityView = (e) => { entries.push(e); if (entries.length > 500) entries.shift(); paint() }
+  $$('.act-filters .chip', el).forEach((b) => b.addEventListener('click', () => {
+    filter = b.dataset.f
+    $$('.act-filters .chip', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)) })
+    paint()
+  }))
+  const go = (row) => { if (row?.dataset.id) { close(); revealItem(row.dataset.id) } }
+  body.addEventListener('click', (e) => go(e.target.closest('.act-row')))
+  body.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e.target.closest('.act-row')) } })
+  $('#actClear', el).onclick = async () => { await api.invoke('activity-clear'); entries = []; paint() }
+  paint()
+}
+
+// ---------------- screen reader announcements ----------------
+
+function say (text) {
+  const el = $('#srLive')
+  el.textContent = ''
+  setTimeout(() => { el.textContent = text }, 30)
+}
+
+function announceChange (tr, i) {
+  const was = tr.dataset.status
+  if (!was || was === i.status) return
+  if (i.status === 'completed' && ACTIVE.has(was)) say(`${i.filename} finished downloading`)
+  else if (i.status === 'error') say(`${i.filename} failed: ${i.error || ''}`)
+}
+
+// ---------------- sidebar collapse ----------------
+
+function setupSidebar () {
+  const sb = $('#sidebar')
+  const narrow = matchMedia('(max-width: 1100px)')
+  const isCollapsed = () => {
+    const pref = localStorage.getItem('osdm.sidebar')
+    return pref === 'collapsed' || (narrow.matches && pref !== 'expanded')
+  }
+  const apply = () => {
+    const collapsed = isCollapsed()
+    document.body.classList.toggle('side-collapsed', collapsed)
+    const btn = $('#sideToggle')
+    btn.setAttribute('aria-expanded', String(!collapsed))
+    btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+    btn.setAttribute('aria-label', btn.title)
+  }
+  // Narrow windows show icons only unless the user expands the sidebar.
+  narrow.addEventListener('change', apply)
+  $('#sideToggle').addEventListener('click', () => {
+    localStorage.setItem('osdm.sidebar', isCollapsed() ? 'expanded' : 'collapsed')
+    apply()
+  })
+  for (const a of $$('#sidebar a')) {
+    a.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); a.click() }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const all = $$('#sidebar a')
+        const n = all.indexOf(a) + (e.key === 'ArrowDown' ? 1 : -1)
+        all[Math.max(0, Math.min(all.length - 1, n))].focus()
+      }
+    })
+  }
+  sb.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-filter]')
+    if (!a) return
+    for (const x of $$('#sidebar a')) x.setAttribute('aria-current', String(x === a))
+  })
+  $('#sidebar a.active')?.setAttribute('aria-current', 'true')
+  apply()
+}
+
+function moveCursor (list, n, extend) {
+  if (!list.length) return
+  n = Math.max(0, Math.min(list.length - 1, n))
+  const id = list[n]
+  if (extend && state.anchor) {
+    // Shift+arrows: grow the selection from where it started.
+    const from = list.indexOf(state.selectFrom ?? state.anchor)
+    state.selectFrom = list[from]
+    state.selected = new Set(list.slice(Math.min(from, n), Math.max(from, n) + 1))
+    state.anchor = id
+    afterSelectionChange()
+  } else {
+    state.selectFrom = null
+    selectOnly(id)
+  }
+  rowEls.get(id)?.scrollIntoView({ block: 'nearest' })
+  const i = state.byId.get(id)
+  if (i) say(`${i.filename}, ${STATUS_LABEL[i.status] || i.status}, ${Math.floor(progressOf(i) * 100)} percent${state.selected.size > 1 ? ', ' + state.selected.size + ' selected' : ''}`)
+}
+
 function render () {
   const tbody = $('#rows')
   const list = visibleItems()
@@ -320,26 +871,47 @@ function render () {
     if (!state.byId.has(id)) { tr.remove(); rowEls.delete(id) } else if (!ids.has(id)) tr.remove()
   }
   let prev = null
+  const place = (el) => {
+    const expected = prev ? prev.nextSibling : tbody.firstChild
+    if (expected !== el) tbody.insertBefore(el, expected)
+    prev = el
+  }
+  const groups = grouping() ? new Map() : null
+  if (groups) for (const i of list) { const g = groupOf(i.addedAt || 0); groups.set(g, (groups.get(g) || 0) + 1) }
+  let currentGroup = null
   for (const i of list) {
+    if (groups) {
+      const g = groupOf(i.addedAt || 0)
+      if (g !== currentGroup) { currentGroup = g; place(groupEl(g, groups.get(g))) }
+      if (collapsedGroups.has(g)) { rowEls.get(i.id)?.remove(); continue }
+    }
     let tr = rowEls.get(i.id)
     const fresh = !tr
-    if (fresh) { tr = buildRow(i); rowEls.set(i.id, tr) }
+    if (fresh) {
+      tr = buildRow(i)
+      rowEls.set(i.id, tr)
+      if (firstPaintDone) {
+        tr.classList.add('fresh')
+        setTimeout(() => tr.classList.remove('fresh'), 400)
+      }
+    }
     if (fresh || !dirtyRows || dirtyRows.has(i.id)) {
       updateRow(tr, i)
       dirtyRows?.delete(i.id)
     }
-    const expected = prev ? prev.nextSibling : tbody.firstChild
-    if (expected !== tr) tbody.insertBefore(tr, expected)
-    prev = tr
+    place(tr)
   }
+  for (const [g, el] of groupEls) if (!groups || !groups.has(g)) { el.remove(); if (!groups) groupEls.delete(g) }
   // Rows hidden by the filter stay dirty until they are shown again.
   if (!dirtyRows) dirtyRows = new Set(state.items.filter((x) => !ids.has(x.id)).map((x) => x.id))
   $('#empty').hidden = list.length > 0
   for (const id of [...state.selected]) if (!state.byId.has(id)) state.selected.delete(id)
+  firstPaintDone = true
   renderCounts()
   renderStatusBar()
   updateToolbar()
 }
+let firstPaintDone = false
 
 function renderCounts () {
   const c = { all: 0, active: 0, queued: 0, completed: 0, paused: 0, error: 0, seeding: 0, scheduled: 0 }
@@ -377,6 +949,7 @@ function renderStatusBar () {
 }
 
 function updateToolbar () {
+  updateSelectionBar()
   const sel = selectedItems()
   for (const b of $$('[data-needs-sel]')) b.disabled = sel.length === 0
   if (sel.length) {
@@ -399,7 +972,7 @@ function selectOnly (id) {
 function onRowMouseDown (e, id) {
   if (e.button === 2 && state.selected.has(id)) return
   if (e.shiftKey && state.anchor) {
-    const list = visibleItems().map((i) => i.id)
+    const list = shownItems().map((i) => i.id)
     const a = list.indexOf(state.anchor)
     const b = list.indexOf(id)
     if (!e.ctrlKey) state.selected.clear()
@@ -416,7 +989,14 @@ function onRowMouseDown (e, id) {
 }
 
 function afterSelectionChange () {
-  for (const [id, tr] of rowEls) tr.classList.toggle('sel', state.selected.has(id))
+  for (const [id, tr] of rowEls) {
+    const on = state.selected.has(id)
+    tr.classList.toggle('sel', on)
+    tr.setAttribute('aria-selected', String(on))
+    tr.classList.toggle('cursor', id === state.anchor)
+  }
+  const cur = state.anchor && rowEls.get(state.anchor)
+  if (cur?.id) $('#list').setAttribute('aria-activedescendant', cur.id)
   updateToolbar()
   if (state.selected.size === 1) {
     state.detailsOpen = true
@@ -473,12 +1053,26 @@ function detailGeneral (body, d) {
   if (d.scan) rows.push(['Virus scan', { scanning: 'Scanning…', clean: 'No threats found', threat: d.scanDetail || 'Threat found', unavailable: 'Defender not available', failed: 'Scan failed' }[d.scan] || d.scan])
   if (d.autoRetries) rows.push(['Automatic retries', String(d.autoRetries)])
   if (d.extract) rows.push(['Extraction', d.extract === 'extracting' ? 'Extracting…' : (d.extractDetail || d.extract)])
-  let html = '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')
+  const hist = itemSpeeds.get(d.id)
+  const peak = hist?.length ? Math.max(...hist) : 0
+  const avg = hist?.length ? hist.reduce((a, b) => a + b, 0) / hist.length : 0
+  let side = ''
+  if (wantsThumb(d)) side += `<img class="dthumb" alt="" hidden>`
+  if (hist && hist.length > 1) side += `<div class="dgraph"><canvas aria-label="Speed over the last two minutes"></canvas><small>Peak ${fmtSpeed(peak) || '0 B/s'} · average ${fmtSpeed(avg) || '0 B/s'}</small></div>`
+  let html = (side ? `<div class="dside">${side}</div>` : '') + '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')
   html += `<dt>Save to</dt><dd class="wrap"><code class="path">${esc(d.path || d.dir || '—')}</code></dd>`
   html += `<dt>Address</dt><dd class="wrap"><code class="path">${esc(d.url)}</code></dd>`
   if (d.infoHash) html += `<dt>Info hash</dt><dd class="wrap"><code class="path">${esc(d.infoHash)}</code></dd>`
   if (d.referer) html += `<dt>Referrer</dt><dd class="wrap"><code class="path">${esc(d.referer)}</code></dd>`
-  body.innerHTML = html + '</dl>'
+  body.innerHTML = '<div class="dgen">' + html + '</dl></div>'
+  const c = body.querySelector('.dgraph canvas')
+  if (c) drawItemGraph(c, hist)
+  const img = body.querySelector('.dthumb')
+  if (img) {
+    const cached = thumbs.get(d.id + ':160')
+    if (cached?.url) { img.src = cached.url; img.hidden = false }
+    loadThumb(d, 160).then((url) => { if (url && img.isConnected) { img.src = url; img.hidden = false } })
+  }
 }
 
 function detailSegments (body, d) {
@@ -581,6 +1175,8 @@ function showContextMenu (x, y) {
     { label: 'Resume', icon: 'play', run: () => api.invoke('resume', selectedIds()) },
     { label: 'Pause', icon: 'pause', run: () => api.invoke('pause', selectedIds()) },
     { label: 'Download again', icon: 'refresh', disabled: !one, run: () => api.invoke('redownload', one.id) },
+    { label: 'Rename…', icon: 'file', disabled: !one || one.type === 'torrent', run: () => startRename(one.id) },
+    { label: 'Speed limit', icon: 'turtle', run: () => openSpeedLimitMenu(x, y, selectedIds()) },
     { label: 'Add to scheduler', icon: 'clock', run: () => api.invoke('schedule', selectedIds(), true) },
     { label: 'Remove from scheduler', icon: 'clock', run: () => api.invoke('schedule', selectedIds(), false) },
     '-',
@@ -596,12 +1192,16 @@ function showContextMenu (x, y) {
   openMenu(x, y, entries)
 }
 
-function openMenu (x, y, entries) {
+let menuOpener = null
+function openMenu (x, y, entries, keyboard = false) {
   const m = $('#ctxMenu')
+  if (m.hidden) menuOpener = document.activeElement
   m.innerHTML = ''
   for (const e of entries) {
     if (e === '-') { m.appendChild(document.createElement('hr')); continue }
     const b = document.createElement('button')
+    b.setAttribute('role', 'menuitem')
+    b.tabIndex = -1
     b.innerHTML = icon(e.icon) + `<span>${esc(e.label)}</span>`
     b.disabled = !!e.disabled
     if (e.danger) b.className = 'danger'
@@ -612,24 +1212,59 @@ function openMenu (x, y, entries) {
   const r = m.getBoundingClientRect()
   m.style.left = Math.min(x, innerWidth - r.width - 8) + 'px'
   m.style.top = Math.min(y, innerHeight - r.height - 8) + 'px'
+  m.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+  void keyboard
 }
-function closeMenu () { $('#ctxMenu').hidden = true }
+function closeMenu () {
+  const m = $('#ctxMenu')
+  if (m.hidden) return
+  m.hidden = true
+  if (m.contains(document.activeElement) && menuOpener?.isConnected) menuOpener.focus({ preventScroll: true })
+}
+$('#ctxMenu').addEventListener('keydown', (e) => {
+  const items = $$('#ctxMenu button:not(:disabled)')
+  const n = items.indexOf(document.activeElement)
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); items[(n + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus() } else if (e.key === 'Home') { e.preventDefault(); items[0]?.focus() } else if (e.key === 'End') { e.preventDefault(); items.at(-1)?.focus() } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closeMenu() }
+})
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxMenu')) closeMenu() })
 window.addEventListener('blur', closeMenu)
 
 // ---------------- modals ----------------
 
-function openModal (html, { wide = false, onClose } = {}) {
+let modalSeq = 0
+function openModal (html, { wide = false, onClose, palette = false } = {}) {
   const root = $('#modalRoot')
   const bd = document.createElement('div')
-  bd.className = 'backdrop'
-  bd.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog">${html}</div>`
+  bd.className = 'backdrop' + (palette ? ' top' : '')
+  const titleId = 'mt' + (++modalSeq)
+  bd.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${palette ? 'pal' : ''}" role="dialog" aria-modal="true">${html}</div>`
   root.appendChild(bd)
   hydrateIcons(bd)
-  const close = () => { bd.remove(); onClose?.() }
+  const h = bd.querySelector('h3')
+  if (h) { h.id = titleId; bd.firstElementChild.setAttribute('aria-labelledby', titleId) } else bd.firstElementChild.setAttribute('aria-label', 'Commands')
+  const opener = document.activeElement
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    bd.remove()
+    onClose?.()
+    if (opener && opener.isConnected && !modalOpen()) opener.focus?.()
+  }
   bd.addEventListener('mousedown', (e) => { if (e.target === bd) close() })
   bd.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close))
-  bd.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } })
+  bd.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); close() }
+    if (e.key === 'Tab') {
+      // Keep keyboard focus inside the dialog.
+      const f = [...bd.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null)
+      if (!f.length) return
+      const first = f[0]
+      const last = f[f.length - 1]
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+  })
+  if (!bd.querySelector('[autofocus]')) setTimeout(() => { if (!bd.contains(document.activeElement)) (bd.querySelector('input, select, textarea, .btn.primary, button') || bd.firstElementChild).focus?.() }, 30)
   setTimeout(() => bd.querySelector('[autofocus]')?.focus(), 30)
   return { el: bd, close }
 }
@@ -1130,7 +1765,7 @@ function confirmDelete () {
   if (!ids.length) return
   const doDelete = (files) => api.invoke('remove', ids, files).then(() => { state.selected.clear(); afterSelectionChange() })
   if (!state.settings.confirmDelete) return doDelete(false)
-  const names = selectedItems().slice(0, 5).map((i) => `<li>${esc(i.filename)}</li>`).join('')
+  const names = selectedItems().slice(0, 5).map((i) => `<li class="no-i18n">${esc(i.filename)}</li>`).join('')
   const { el, close } = openModal(`
     <header><h3>Delete ${ids.length === 1 ? 'download' : ids.length + ' downloads'}?</h3></header>
     <div class="body"><ul style="margin:0 0 10px;padding-left:18px">${names}${ids.length > 5 ? `<li class="muted">and ${ids.length - 5} more</li>` : ''}</ul>
@@ -1147,10 +1782,19 @@ function openSettings (tab = 'general') {
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const panes = {
     general: `<h4>General</h4>
+      <label class="field"><span>Language</span><select data-k="language"><option value="system">${esc(t('Same as Windows'))}</option>${Object.entries(state.languages || {}).map(([k, v]) => `<option value="${k}" class="no-i18n">${esc(v)}</option>`).join('')}</select></label>
       <label class="field"><span>Theme</span><select data-k="theme"><option value="system">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <div class="row">
+        <label class="field"><span>Window background</span><select data-k="windowEffect" ${look.supportsMaterial ? '' : 'disabled title="Needs Windows 11"'}><option value="mica">Mica (Windows 11)</option><option value="acrylic">Acrylic (more see-through)</option><option value="none">Solid</option></select></label>
+        <label class="field"><span>Accent colour</span><select data-k="accentColor">
+          <option value="system">Same as Windows</option><option value="#2f6bff">Blue</option><option value="#7c3aed">Purple</option><option value="#db2777">Pink</option>
+          <option value="#dc2626">Red</option><option value="#ea580c">Orange</option><option value="#16a34a">Green</option><option value="#0d9488">Teal</option><option value="#475569">Graphite</option></select></label>
+      </div>
       <label class="check"><input type="checkbox" data-k="startWithWindows"> Start Open Source Download Manager when Windows starts</label>
       <label class="check"><input type="checkbox" data-k="startMinimized"> Start minimized to the tray</label>
       <label class="check"><input type="checkbox" data-k="closeToTray"> Closing the window keeps the app running in the tray</label>
+      <label class="check"><input type="checkbox" data-k="miniOpen"> Show the mini window (always on top; drop links on it)</label>
+      <label class="field" style="margin-top:10px"><span>Clicking the tray icon</span><select data-k="trayClick"><option value="popup">Shows a list of downloads</option><option value="window">Opens the main window</option></select></label>
       <label class="check"><input type="checkbox" data-k="notifications"> Show notifications</label>
       <label class="check"><input type="checkbox" data-k="clipboardMonitor"> Watch the clipboard for download links</label>
       <label class="check"><input type="checkbox" data-k="preventSleep"> Keep the PC awake while downloading</label>
@@ -1391,6 +2035,8 @@ const actions = {
   add: () => { if (!modalOpen()) openAddDialog() },
   grab: () => { if (!modalOpen()) openGrabPrompt() },
   stats: () => { if (!modalOpen()) openStats() },
+  activity: () => { if (!modalOpen()) openActivity() },
+  palette: () => openPalette(),
   'add-torrent': async () => {
     const files = await api.invoke('choose-file', [{ name: 'Torrent files', extensions: ['torrent'] }])
     for (const f of files) await api.invoke('add', { torrentPath: f, start: 'now' })
@@ -1440,41 +2086,48 @@ $('#altSpeed').addEventListener('click', async () => {
 document.addEventListener('keydown', async (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)
   if (modalOpen()) return
-  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openAddDialog() } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions['add-torrent']() } else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); actions.grab() } else if (e.ctrlKey && e.key === ',') { e.preventDefault(); openSettings() } else if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#search').focus() }
+  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openAddDialog() } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); actions['add-torrent']() } else if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette() } else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); actions.grab() } else if (e.ctrlKey && e.key === ',') { e.preventDefault(); openSettings() } else if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#search').focus() }
   if (typing) return
   if (e.ctrlKey && e.key.toLowerCase() === 'a') {
     e.preventDefault()
-    state.selected = new Set(visibleItems().map((i) => i.id))
+    state.selected = new Set(shownItems().map((i) => i.id))
     afterSelectionChange()
   } else if (e.ctrlKey && e.key.toLowerCase() === 'v') {
     const text = (await api.invoke('read-clipboard')).trim()
     if (text) openAddDialog({ urls: text.split(/\s+/).filter((x) => /^(https?:|ftps?:|magnet:)/i.test(x)) })
-  } else if (e.key === 'Delete') confirmDelete()
+  } else if (e.key === 'F2' && state.selected.size === 1) { e.preventDefault(); startRename([...state.selected][0]) } else if (e.key === 'Delete') confirmDelete()
   else if (e.key === ' ' && state.selected.size) {
     e.preventDefault()
     const sel = selectedItems()
     if (sel.some((i) => ACTIVE.has(i.status) || i.status === 'queued')) api.invoke('pause', selectedIds())
     else api.invoke('resume', selectedIds())
   } else if (e.key === 'Enter' && state.selected.size === 1) onRowDblClick([...state.selected][0])
-  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+  else if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key) && !e.target.closest?.('#sidebar, .toolbar, .details, .selbar')) {
     e.preventDefault()
-    const list = visibleItems().map((i) => i.id)
+    const list = shownItems().map((i) => i.id)
     if (!list.length) return
-    let n = list.indexOf(state.anchor)
-    n = e.key === 'ArrowDown' ? Math.min(list.length - 1, n + 1) : Math.max(0, n - 1)
-    selectOnly(list[n])
-    rowEls.get(list[n])?.scrollIntoView({ block: 'nearest' })
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { if (state.selected.size) api.invoke('move', selectedIds(), e.key === 'ArrowUp' ? 'up' : 'down'); return }
+    const cur = list.indexOf(state.anchor)
+    const page = Math.max(1, Math.floor($('#tableWrap').clientHeight / 38) - 1)
+    const n = { ArrowDown: cur + 1, ArrowUp: cur < 0 ? 0 : cur - 1, Home: 0, End: list.length - 1, PageDown: cur + page, PageUp: cur - page }[e.key]
+    moveCursor(list, n, e.shiftKey)
+    if (document.activeElement === document.body) $('#tableWrap').focus({ preventScroll: true })
+  } else if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && state.selected.size) {
+    e.preventDefault()
+    const r = rowEls.get(state.anchor)?.getBoundingClientRect() || $('#tableWrap').getBoundingClientRect()
+    showContextMenu(r.left + 40, r.top + r.height / 2, true)
   }
 })
 
 // ---------------- drag & drop ----------------
 
 let dragDepth = 0
-window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#dropOverlay').hidden = false })
+window.addEventListener('dragenter', (e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) return; e.preventDefault(); dragDepth++; $('#dropOverlay').hidden = false })
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#dropOverlay').hidden = true } })
 window.addEventListener('dragover', (e) => e.preventDefault())
 window.addEventListener('drop', async (e) => {
   e.preventDefault()
+  if (e.dataTransfer.types.includes(DRAG_TYPE)) return
   dragDepth = 0
   $('#dropOverlay').hidden = true
   const files = [...e.dataTransfer.files]
@@ -1501,6 +2154,35 @@ function scheduleRender () {
   })
 }
 
+const itemSpeeds = new Map() // id -> last 2 minutes of speed samples
+
+function drawItemGraph (canvas, data) {
+  const dpr = devicePixelRatio || 1
+  const w = canvas.clientWidth * dpr
+  const h = canvas.clientHeight * dpr
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!data || data.length < 2) return
+  const max = Math.max(1, ...data)
+  const css = getComputedStyle(document.documentElement)
+  const color = css.getPropertyValue('--accent').trim()
+  const x = (n) => w - ((data.length - 1 - n) / 239) * w
+  const y = (v) => h - 2 * dpr - (v / max) * (h - 6 * dpr)
+  ctx.beginPath()
+  data.forEach((v, n) => (n ? ctx.lineTo(x(n), y(v)) : ctx.moveTo(x(n), y(v))))
+  ctx.strokeStyle = color
+  ctx.lineWidth = 2 * dpr
+  ctx.lineJoin = 'round'
+  ctx.stroke()
+  ctx.lineTo(x(data.length - 1), h)
+  ctx.lineTo(x(0), h)
+  ctx.closePath()
+  ctx.globalAlpha = 0.16
+  ctx.fillStyle = color
+  ctx.fill()
+}
+
 function applyState (msg) {
   if (msg.full !== false) {
     state.items = msg.items
@@ -1516,12 +2198,24 @@ function applyState (msg) {
   }
   state.totals = msg.totals
   pushSpeedSample(msg.totals)
+  for (const i of state.byId.values()) {
+    if (!(ACTIVE.has(i.status) || i.speed > 0 || itemSpeeds.has(i.id))) continue
+    const h = itemSpeeds.get(i.id) || []
+    h.push(i.status === 'seeding' ? (i.uploadSpeed || 0) : (i.speed || 0))
+    if (h.length > 240) h.splice(0, h.length - 240)
+    itemSpeeds.set(i.id, h)
+    if (!ACTIVE.has(i.status) && i.status !== 'seeding' && h.slice(-6).every((v) => !v)) itemSpeeds.delete(i.id)
+  }
   scheduleRender()
 }
 
 api.on('state', applyState)
+// Column count changes with the window width (narrow windows hide columns).
+window.addEventListener('resize', () => scheduleRender())
 api.on('settings', (s) => { state.settings = s; applyTheme(systemDark); renderStatusBar() })
-api.on('theme', (t) => { systemDark = t === 'dark'; applyTheme(systemDark) })
+api.on('theme', (t) => { systemDark = t === 'dark'; applyTheme(systemDark); drawSpeedGraph() })
+api.on('look', (l) => applyLook(l))
+api.on('activity', (e) => activityView?.(e))
 api.on('prompt-add', (data) => openAddDialog(data || {}))
 api.on('prompt-grab', (data) => openGrabber(data || {}))
 api.on('select-files', (payload) => openSelectFiles(payload))
@@ -1534,6 +2228,9 @@ api.on('update-status', (st) => {
 })
 
 async function init () {
+  const lang = await api.invoke('i18n').catch(() => null)
+  state.languages = lang?.languages || { en: 'English' }
+  window.osdmI18n.start({ ...(lang?.dict || {}), __lang: lang?.lang || 'en' })
   const r = await api.invoke('init')
   state.settings = r.settings
   state.version = r.version
@@ -1541,11 +2238,15 @@ async function init () {
   state.integrationOk = r.integrationOk
   systemDark = r.dark
   applyTheme(systemDark)
+  applyLook(r.look)
   $('#sIntegration').textContent = r.integrationOk ? 'Browser integration on' : ''
   $(`.list th[data-sort="addedAt"]`).classList.add('sorted', 'desc')
   applyState(r)
   applyColumns()
   setupColumnResizing()
+  setupRowDrag()
+  setupSelectionBar()
+  setupSidebar()
   drawSpeedGraph()
   refreshDiskSpace()
   setInterval(refreshDiskSpace, 15000)

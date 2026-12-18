@@ -253,6 +253,7 @@ export class MediaDownload extends EventEmitter {
       '--newline', '--no-colors', '--progress',
       '--progress-template', 'download:OSDMP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s',
       '--print', 'after_move:OSDMF %(filepath)s',
+      '--print', 'before_dl:OSDMT %(thumbnail)s',
       '--no-mtime',
       '-P', dir,
       '-o', media.playlist ? '%(playlist_title|playlist)s/%(playlist_index)03d - %(title).150B.%(ext)s' : '%(title).180B.%(ext)s',
@@ -331,6 +332,11 @@ export class MediaDownload extends EventEmitter {
         item.size = partBase + t
         item.downloaded = partBase + d
         this.speed = Math.round(parseRate(speed))
+        return
+      }
+      if (line.startsWith('OSDMT ')) {
+        const t = line.slice(6).trim()
+        if (/^https?:\/\//.test(t)) item.thumbnail = t
         return
       }
       if (line.startsWith('OSDMF ')) {

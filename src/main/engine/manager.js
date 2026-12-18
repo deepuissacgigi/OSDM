@@ -60,6 +60,13 @@ export function defaultSettings (downloadDir) {
     ytdlpCheckedAt: 0,
     extractDeleteArchive: false,
     density: 'comfortable',
+    groupByDate: true,
+    windowEffect: 'mica',
+    language: 'system',
+    miniOpen: false,
+    miniBounds: null,
+    trayClick: 'popup',
+    accentColor: 'system',
     welcomeDone: false,
     autoRetryMinutes: 2,
     autoRetryMax: 5,
@@ -78,6 +85,13 @@ export function defaultSettings (downloadDir) {
 }
 
 /** Fields of an item that the UI list needs (no segments / file lists). */
+function uniqueTarget (p) {
+  if (!fs.existsSync(p)) return p
+  const ext = path.extname(p)
+  const base = p.slice(0, p.length - ext.length)
+  for (let n = 1; ; n++) if (!fs.existsSync(`${base} (${n})${ext}`)) return `${base} (${n})${ext}`
+}
+
 function snapshotOf (item, task) {
   const stats = task ? task.stats : {}
   const speed = stats.speed || 0
@@ -112,6 +126,8 @@ function snapshotOf (item, task) {
     autoRetries: item.autoRetries || 0,
     openWhenDone: !!item.openWhenDone,
     extract: item.extract || null,
+    thumbnail: item.thumbnail || null,
+    hasFile: !!(item.path && (item.status === 'completed' || item.status === 'seeding')),
     extractDetail: item.extractDetail || null
   }
 }
@@ -308,6 +324,7 @@ export class DownloadManager extends EventEmitter {
       else item.status = 'queued'
       if (mode === 'now') item._priority = true
       this.items.push(item)
+      this.emit('activity', 'added', item)
       added.push(item.id)
     }
     if (added.length) {
@@ -477,7 +494,9 @@ export class DownloadManager extends EventEmitter {
     task.on('failed', (err) => {
       item.failedAt = Date.now()
       // Stay quiet about failures that will be retried automatically.
-      if (!(item.retryable && this.settings.autoRetry && (item.autoRetries || 0) < this.settings.autoRetryMax)) this.emit('item-failed', item, err)
+      const willRetry = item.retryable && this.settings.autoRetry && (item.autoRetries || 0) < this.settings.autoRetryMax
+      this.emit('activity', 'failed', item, (err?.message || item.error || 'Failed') + (willRetry ? ' — will retry' : ''))
+      if (!willRetry) this.emit('item-failed', item, err)
       cleanup()
     })
     task.on('stopped', cleanup)
@@ -614,6 +633,91 @@ export class DownloadManager extends EventEmitter {
     this.pump()
   }
 
+  /** Drag and drop: put ids just before (or after) another download in the queue. */
+  moveTo (ids, targetId, after = false) {
+    const sel = new Set(ids)
+    if (sel.has(targetId)) return
+    const sorted = [...this.items].sort((a, b) => a.order - b.order)
+    const picked = sorted.filter((i) => sel.has(i.id))
+    const rest = sorted.filter((i) => !sel.has(i.id))
+    let at = rest.findIndex((i) => i.id === targetId)
+    if (at < 0 || !picked.length) return
+    if (after) at++
+    const out = [...rest.slice(0, at), ...picked, ...rest.slice(at)]
+    out.forEach((i, n) => { i.order = n + 1 })
+    this.markDirty()
+    this.emitState(true)
+    this.pump()
+  }
+
+  /**
+   * Move downloads to another folder: finished files are moved on disk, ones not
+   * started yet will save there. Returns { moved, skipped, errors }.
+   */
+  async relocate (ids, dir) {
+    const out = { moved: 0, skipped: 0, errors: [] }
+    if (!dir) return out
+    await fs.promises.mkdir(dir, { recursive: true })
+    for (const id of ids) {
+      const item = this.get(id)
+      if (!item) continue
+      try {
+        if (item.status === 'completed' && item.type !== 'torrent' && item.path) {
+          if (path.dirname(item.path) === path.resolve(dir)) continue
+          if (!fs.existsSync(item.path)) throw new Error('the file is no longer there')
+          const target = uniqueTarget(path.join(dir, path.basename(item.path)))
+          try { await fs.promises.rename(item.path, target) } catch (err) {
+            if (err.code !== 'EXDEV') throw err
+            await fs.promises.copyFile(item.path, target)
+            await fs.promises.rm(item.path, { force: true })
+          }
+          item.path = target
+          item.filename = path.basename(target)
+          item.dir = dir
+          out.moved++
+        } else if (!item.path && !item.tempPath && !this.tasks.has(id) && item.type !== 'torrent') {
+          item.dir = dir
+          out.moved++
+        } else out.skipped++
+      } catch (err) {
+        out.errors.push(`${item.filename}: ${err.message}`)
+      }
+    }
+    this.markDirty()
+    this.emitState(true)
+    return out
+  }
+
+  /** Rename a download's file. Returns an error message, or null. */
+  async rename (id, name) {
+    const item = this.get(id)
+    if (!item) return 'Download not found'
+    const clean = sanitizeFilename(String(name || '').trim())
+    if (!clean) return 'Enter a file name'
+    if (item.type === 'torrent') return 'Torrents keep the names chosen by their creator'
+    const done = item.status === 'completed'
+    if (item.type === 'media' && !done) return 'Video downloads can be renamed once they finish'
+    if (!item.path) {
+      // Not started yet: the name is used when the download begins.
+      item.filename = clean
+    } else {
+      const target = path.join(path.dirname(item.path), clean)
+      if (target === item.path) return null
+      if (fs.existsSync(target) || this.takenPaths(item.id).has(target)) return 'A file with that name already exists'
+      if (done) {
+        if (!fs.existsSync(item.path)) return 'The file is no longer there'
+        await fs.promises.rename(item.path, target)
+      }
+      // In progress: the finished file is moved to the new name at the end.
+      item.path = target
+      item.filename = clean
+    }
+    item.category = categoryFor(clean)
+    this.markDirty()
+    this.emitState(true)
+    return null
+  }
+
   move (ids, direction) {
     const sorted = [...this.items].sort((a, b) => a.order - b.order)
     const sel = new Set(ids)
@@ -659,6 +763,7 @@ export class DownloadManager extends EventEmitter {
       if ((item.autoRetries || 0) >= (s.autoRetryMax ?? 5)) continue
       if (!now && Date.now() - (item.failedAt || 0) < wait) continue
       item.autoRetries = (item.autoRetries || 0) + 1
+      this.emit('activity', 'retry', item, `Retry ${item.autoRetries} of ${s.autoRetryMax ?? 5}`)
       item.status = 'queued'
       item.error = null
       n++

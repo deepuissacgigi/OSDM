@@ -110,3 +110,46 @@ test('auto-retry requeues only retryable failures, with a limit', () => {
   net.status = 'error'
   assert.equal(mgr.retryFailed(true), 0, 'gives up after autoRetryMax attempts')
 })
+
+test('drag and drop reorders the queue; rename checks names', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osdm-mgr-'))
+  const mgr = new DownloadManager({ dataDir: dir, defaultDownloadDir: dir })
+  mgr.pump = () => {}
+  mgr.items = ['a', 'b', 'c', 'd'].map((id, n) => ({ id, order: n + 1, status: 'paused', type: 'http', filename: id + '.bin' }))
+  mgr.moveTo(['d', 'a'], 'c')
+  assert.deepEqual([...mgr.items].sort((x, y) => x.order - y.order).map((i) => i.id), ['b', 'a', 'd', 'c'])
+  mgr.moveTo(['b'], 'c', true)
+  assert.deepEqual([...mgr.items].sort((x, y) => x.order - y.order).map((i) => i.id), ['a', 'd', 'c', 'b'])
+
+  fs.writeFileSync(path.join(dir, 'done.txt'), 'x')
+  fs.writeFileSync(path.join(dir, 'taken.txt'), 'y')
+  mgr.items.push({ id: 'f', order: 9, status: 'completed', type: 'http', filename: 'done.txt', path: path.join(dir, 'done.txt') })
+  assert.equal(await mgr.rename('f', 'taken.txt'), 'A file with that name already exists')
+  assert.equal(await mgr.rename('f', 'report:final?.txt'), null)
+  const f = mgr.get('f')
+  assert.ok(fs.existsSync(f.path), 'file moved on disk')
+  assert.ok(!/[:?]/.test(path.basename(f.path)), 'unsafe characters removed')
+  assert.equal(await mgr.rename('a', 'new-name.bin'), null)
+  assert.equal(mgr.get('a').filename, 'new-name.bin')
+  mgr.items.push({ id: 't', order: 10, status: 'seeding', type: 'torrent', filename: 'x' })
+  assert.match(await mgr.rename('t', 'y'), /Torrents/)
+})
+
+test('moving finished downloads to another folder', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osdm-mgr-'))
+  const to = path.join(dir, 'sorted')
+  const mgr = new DownloadManager({ dataDir: dir, defaultDownloadDir: dir })
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a')
+  fs.mkdirSync(to)
+  fs.writeFileSync(path.join(to, 'a.txt'), 'already here')
+  mgr.items = [
+    { id: 'a', order: 1, status: 'completed', type: 'http', filename: 'a.txt', path: path.join(dir, 'a.txt') },
+    { id: 'b', order: 2, status: 'queued', type: 'http', filename: 'b.bin' },
+    { id: 'c', order: 3, status: 'seeding', type: 'torrent', filename: 'c' }
+  ]
+  const r = await mgr.relocate(['a', 'b', 'c'], to)
+  assert.deepEqual([r.moved, r.skipped, r.errors.length], [2, 1, 0])
+  assert.equal(mgr.get('a').path, path.join(to, 'a (1).txt'))
+  assert.equal(fs.readFileSync(path.join(to, 'a (1).txt'), 'utf8'), 'a')
+  assert.equal(mgr.get('b').dir, to)
+})

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Open Source Download Manager</title>
+  <link rel="stylesheet" href="mini.css">
+</head>
+<body>
+  <!-- Mini window: small, always on top, takes dropped links and .torrent files. -->
+  <main id="mini" class="mini" hidden>
+    <div class="mini-head">
+      <span class="dot" aria-hidden="true"></span>
+      <b id="mSpeed" aria-live="off">0 B/s</b>
+      <span id="mActive" class="muted"></span>
+      <span class="grow"></span>
+      <button data-act="pause-all" data-i18n-title="Pause all" title="Pause all"><i data-icon="pause"></i></button>
+      <button data-act="resume-all" data-i18n-title="Resume all" title="Resume all"><i data-icon="play"></i></button>
+      <button data-act="show" data-i18n-title="Open window" title="Open window"><i data-icon="arrow"></i></button>
+      <button data-act="close-mini" data-i18n-title="Close" title="Close"><i data-icon="x"></i></button>
+    </div>
+    <div class="mini-body" id="mBody"></div>
+  </main>
+
+  <!-- Tray pop-up: what is downloading, with quick controls. -->
+  <main id="tray" class="tray" hidden>
+    <header class="tray-head">
+      <div>
+        <b data-i18n="Downloads">Downloads</b>
+        <div class="muted" id="tSummary"></div>
+      </div>
+      <span class="grow"></span>
+      <button class="ib" data-act="add" data-i18n-title="Add download" title="Add download"><i data-icon="plus"></i></button>
+      <button class="ib" data-act="mini" data-i18n-title="Mini window" title="Mini window"><i data-icon="arrow"></i></button>
+    </header>
+    <div class="tray-body" id="tBody" role="list"></div>
+    <footer class="tray-foot">
+      <button data-act="resume-all"><i data-icon="play"></i><span data-i18n="Resume all">Resume all</span></button>
+      <button data-act="pause-all"><i data-icon="pause"></i><span data-i18n="Pause all">Pause all</span></button>
+      <button data-act="alt-speed" id="tAlt"><i data-icon="turtle"></i><span data-i18n="Speed limit">Speed limit</span></button>
+      <span class="grow"></span>
+      <button class="primary" data-act="show"><span data-i18n="Open">Open</span></button>
+    </footer>
+  </main>
+
+  <div class="drop" id="drop" hidden><span data-i18n="Drop to download">Drop to download</span></div>
+  <script src="icons.js"></script>
+  <script src="i18n.js"></script>
+  <script src="mini.js" type="module"></script>
+</body>
+</html>

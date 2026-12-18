@@ -1,7 +1,8 @@
 import {
   app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, clipboard,
-  nativeImage, nativeTheme, powerSaveBlocker, net
+  nativeImage, nativeTheme, powerSaveBlocker, net, systemPreferences
 } from 'electron'
+import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +11,9 @@ import { DownloadManager, ACTIVE } from './engine/manager.js'
 import { IntegrationServer } from './integration.js'
 import { Updater } from './updater.js'
 import { StateDiffer } from './state-diff.js'
+import { ActivityLog } from './activity.js'
+import { Companions } from './companions.js'
+import { LANGUAGES, resolveLanguage, loadDictionary, translate } from './i18n.js'
 import { scanWithDefender, isArchive, extractArchive, systemTar } from './postprocess.js'
 import { classifyLinks, fetchPageLinks, cookieHeaderFor } from './grabber.js'
 import { httpRequest } from './engine/http-client.js'
@@ -73,7 +77,80 @@ manager.load()
 
 function themeColors () {
   const dark = manager.settings.theme === 'dark' || (manager.settings.theme === 'system' && nativeTheme.shouldUseDarkColors)
-  return dark ? { color: '#14161b', symbolColor: '#e6e8ee', bg: '#14161b' } : { color: '#f4f5f8', symbolColor: '#1d2129', bg: '#f4f5f8' }
+  const see = material() !== 'none'
+  return dark
+    ? { color: see ? '#00000000' : '#14161b', symbolColor: '#e6e8ee', bg: see ? '#00000000' : '#14161b' }
+    : { color: see ? '#00000000' : '#f4f5f8', symbolColor: '#1d2129', bg: see ? '#00000000' : '#f4f5f8' }
+}
+
+// ---------------- Windows 11 look ----------------
+
+/** Mica/acrylic need Windows 11 22H2 (build 22621) or newer. */
+const supportsMaterial = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22621
+
+/** The window background to use: 'mica', 'acrylic' or 'none'. */
+function material () {
+  if (!supportsMaterial) return 'none'
+  const m = manager.settings.windowEffect || 'mica'
+  return ['mica', 'acrylic', 'none'].includes(m) ? m : 'mica'
+}
+
+/** Accent colour as #rrggbb: the user's pick or Windows' own. */
+function accentColor () {
+  const a = manager.settings.accentColor || 'system'
+  if (/^#[0-9a-f]{6}$/i.test(a)) return a
+  try {
+    const sys = systemPreferences.getAccentColor?.()
+    if (sys && /^[0-9a-f]{6,8}$/i.test(sys)) return '#' + sys.slice(0, 6)
+  } catch { /* not available */ }
+  return '#2f6bff'
+}
+
+// ---------------- language ----------------
+
+const LOCALES_DIR = path.join(ROOT, 'src', 'locales')
+let uiLang = 'en'
+let uiDict = {}
+function loadLanguage () {
+  uiLang = resolveLanguage(manager.settings.language, app.getLocale())
+  uiDict = loadDictionary(LOCALES_DIR, uiLang)
+}
+const tr = (s) => translate(uiDict, s)
+
+let companions = null
+function getCompanions () {
+  if (!companions) {
+    companions = new Companions({
+      manager,
+      root: ROOT,
+      icon: ICON,
+      showWindow,
+      promptAdd,
+      log,
+      t: tr,
+      colors: () => {
+        const dark = manager.settings.theme === 'dark' || (manager.settings.theme === 'system' && nativeTheme.shouldUseDarkColors)
+        return { dark, solid: dark ? '#1b1e25' : '#ffffff', accent: accentColor() }
+      }
+    })
+  }
+  return companions
+}
+
+function lookInfo () {
+  return { material: material(), supportsMaterial, accent: accentColor() }
+}
+
+/** Re-apply theme, window material and accent after a settings change. */
+function applyLook () {
+  const t = manager.settings.theme || 'system'
+  nativeTheme.themeSource = ['light', 'dark'].includes(t) ? t : 'system'
+  if (!win || win.isDestroyed()) return
+  const c = themeColors()
+  try { win.setBackgroundMaterial(material()) } catch { /* older Windows */ }
+  win.setBackgroundColor(c.bg)
+  win.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor })
+  send('look', lookInfo())
 }
 
 function createWindow (show = true) {
@@ -89,6 +166,7 @@ function createWindow (show = true) {
     show: false,
     icon: ICON,
     backgroundColor: colors.bg,
+    backgroundMaterial: material(),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: colors.color, symbolColor: colors.symbolColor, height: 40 },
     webPreferences: {
@@ -102,6 +180,7 @@ function createWindow (show = true) {
   if (b.maximized) win.maximize()
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'))
   win.once('ready-to-show', () => { if (show) win.show() })
+  win.on('show', () => getCompanions().thumbar(win))
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -151,6 +230,7 @@ nativeTheme.on('updated', () => {
     send('theme', nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
   }
 })
+systemPreferences.on?.('accent-color-changed', () => send('look', lookInfo()))
 
 // ---------------- tray ----------------
 
@@ -158,7 +238,8 @@ function createTray () {
   const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })
   tray = new Tray(img)
   tray.setToolTip('Open Source Download Manager')
-  tray.on('click', showWindow)
+  tray.on('click', () => (manager.settings.trayClick === 'window' ? showWindow() : getCompanions().togglePopup(tray)))
+  tray.on('double-click', showWindow)
   updateTrayMenu()
 }
 
@@ -166,15 +247,16 @@ function updateTrayMenu () {
   if (!tray) return
   const s = manager.settings
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Open Source Download Manager', click: showWindow },
-    { label: 'Add URL…', click: () => { showWindow(); send('prompt-add', {}) } },
+    { label: tr('Open') + ' Open Source Download Manager', click: showWindow },
+    { label: tr('Add URL…'), click: () => { showWindow(); send('prompt-add', {}) } },
+    { label: tr('Mini window'), type: 'checkbox', checked: !!s.miniOpen, click: (mi) => getCompanions().toggleMini(mi.checked) },
     { type: 'separator' },
-    { label: 'Resume all', click: () => manager.resumeAll() },
-    { label: 'Pause all', click: () => manager.pauseAll() },
-    { label: 'Alternative speed limit', type: 'checkbox', checked: !!s.altSpeedActive, click: (mi) => manager.updateSettings({ altSpeedActive: mi.checked }).then(updateTrayMenu) },
-    { label: 'Watch clipboard', type: 'checkbox', checked: !!s.clipboardMonitor, click: (mi) => manager.updateSettings({ clipboardMonitor: mi.checked }) },
+    { label: tr('Resume all'), click: () => manager.resumeAll() },
+    { label: tr('Pause all'), click: () => manager.pauseAll() },
+    { label: tr('Alternative speed limit'), type: 'checkbox', checked: !!s.altSpeedActive, click: (mi) => manager.updateSettings({ altSpeedActive: mi.checked }).then(updateTrayMenu) },
+    { label: tr('Watch clipboard'), type: 'checkbox', checked: !!s.clipboardMonitor, click: (mi) => manager.updateSettings({ clipboardMonitor: mi.checked }) },
     { type: 'separator' },
-    { label: 'Quit', click: () => { quitting = true; app.quit() } }
+    { label: tr('Quit'), click: () => { quitting = true; app.quit() } }
   ]))
 }
 
@@ -195,9 +277,16 @@ function notify (title, body, onClick) {
   n.show()
 }
 
+const activity = new ActivityLog(path.join(dataDir, 'activity.json'))
+activity.load()
+activity.onEntry((e) => send('activity', e))
+manager.on('activity', (kind, item, text) => activity.add(kind, item, text))
+
 manager.on('item-done', async (item) => {
   if (item._notifiedDone) return
   item._notifiedDone = true
+  activity.add('done', item, item.size > 0 ? fmtSpeed(item.size).replace('/s', '') : '')
+  getCompanions().updateJumpList()
   const target = item.path && fs.existsSync(item.path) ? item.path : null
   if (target && manager.settings.defenderScan) {
     item.scan = 'scanning'
@@ -208,8 +297,9 @@ manager.on('item-done', async (item) => {
     manager.markDirty()
     manager.emitState(true)
     log(`defender scan ${item.filename}: ${r.result} ${r.detail}`)
+    activity.add(r.result === 'threat' ? 'threat' : 'scan', item, { clean: 'No threats found', threat: r.detail || 'Threat found', unavailable: 'Microsoft Defender is not available', failed: 'Scan failed' }[r.result] || r.result)
     if (r.result === 'threat') {
-      notify('Threat found in download', `${item.filename}\n${r.detail}. Microsoft Defender has handled it.`, showWindow)
+      notify(tr('Threat found in download'), `${item.filename}\n${r.detail}. Microsoft Defender has handled it.`, showWindow)
       return
     }
   }
@@ -218,7 +308,7 @@ manager.on('item-done', async (item) => {
     const dir = await runExtract(item, manager.settings.extractDeleteArchive)
     if (dir) opened = dir
   }
-  notify('Download complete', item.filename || item.url, () => {
+  notify(tr('Download complete'), item.filename || item.url, () => {
     if (opened && fs.existsSync(opened)) shell.showItemInFolder(opened)
     else showWindow()
   })
@@ -238,12 +328,14 @@ async function runExtract (item, deleteArchive) {
     item.extractedTo = dir
     item.extractDetail = `Extracted to ${dir}`
     log(`extracted ${item.filename} -> ${dir}`)
+    activity.add('extracted', item, dir)
     return dir
   } catch (err) {
     item.extract = 'failed'
     item.extractDetail = err.message
     log(`extract ${item.filename} failed: ${err.message}`)
-    notify('Could not extract', `${item.filename}\n${err.message}`, showWindow)
+    activity.add('extract-failed', item, err.message)
+    notify(tr('Could not extract'), `${item.filename}\n${err.message}`, showWindow)
     return null
   } finally {
     manager.markDirty()
@@ -252,7 +344,7 @@ async function runExtract (item, deleteArchive) {
 }
 
 manager.on('item-failed', (item) => {
-  notify('Download failed', `${item.filename || item.url}\n${item.error || ''}`, showWindow)
+  notify(tr('Download failed'), `${item.filename || item.url}\n${item.error || ''}`, showWindow)
 })
 
 manager.on('select-files', (payload) => {
@@ -299,6 +391,7 @@ manager.on('state', (state) => {
     else if (active > 0) win.setProgressBar(2, { mode: 'indeterminate' })
     else win.setProgressBar(-1)
   }
+  companions?.update()
   if (tray) tray.setToolTip(active ? `Open Source Download Manager — ${active} active\n↓ ${fmtSpeed(down)}  ↑ ${fmtSpeed(up)}` : 'Open Source Download Manager')
   const busy = active > 0
   if (busy && manager.settings.preventSleep && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension')
@@ -378,7 +471,7 @@ function promptGrab (data) {
 }
 
 function handleArgs (argv) {
-  const items = argv.slice(1).filter((a) => !a.startsWith('--') && a !== '.')
+  const items = argv.slice(1).filter((a, n, all) => !a.startsWith('--') && a !== '.' && all[n - 1] !== '--reveal')
   for (const a of items) {
     if (isMagnet(a)) promptAdd({ urls: [a], source: 'shell' })
     else if (/^osdm:/i.test(a)) {
@@ -433,6 +526,49 @@ async function maybeUpdateYtdlp () {
   }
 }
 
+// ---------------- thumbnails ----------------
+
+const thumbCache = new Map() // key -> data URL (or '' when there is none)
+
+/** Small preview of a download: Windows' own thumbnail of the file, else the video's poster image. */
+async function thumbnailFor (id, size = 96) {
+  const item = manager.get(id)
+  if (!item) return null
+  const file = item.path && fs.existsSync(item.path) && fs.statSync(item.path).isFile() ? item.path : null
+  if (file && (item.status === 'completed' || item.status === 'seeding')) {
+    const key = `${file}|${fs.statSync(file).mtimeMs}|${size}`
+    if (!thumbCache.has(key)) {
+      let url = ''
+      try {
+        const img = await nativeImage.createThumbnailFromPath(file, { width: size, height: size })
+        if (!img.isEmpty()) url = img.toDataURL()
+      } catch { /* no shell thumbnail for this type */ }
+      thumbCache.set(key, url)
+    }
+    if (thumbCache.get(key)) return thumbCache.get(key)
+  }
+  if (item.thumbnail && /^https:\/\//.test(item.thumbnail)) {
+    const key = item.thumbnail
+    if (!thumbCache.has(key)) {
+      let url = ''
+      try {
+        const { res } = await httpRequest(item.thumbnail, { timeout: 10000 })
+        const type = String(res.headers['content-type'] || '')
+        if (res.statusCode === 200 && /^image\/(jpeg|png|webp|gif)/.test(type)) {
+          const chunks = []
+          let n = 0
+          for await (const c of res) { n += c.length; if (n > 3 * 1024 * 1024) break; chunks.push(c) }
+          const img = nativeImage.createFromBuffer(Buffer.concat(chunks))
+          if (!img.isEmpty()) url = img.resize({ width: size * 2, quality: 'good' }).toDataURL()
+        } else res.resume()
+      } catch { /* offline */ }
+      thumbCache.set(key, url)
+    }
+    return thumbCache.get(key) || null
+  }
+  return null
+}
+
 // ---------------- IPC ----------------
 
 function registerIpc () {
@@ -447,7 +583,8 @@ function registerIpc () {
     dataDir,
     extensionDir: app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension'),
     integrationOk: !!integration?.server?.listening,
-    speedHistory
+    speedHistory,
+    look: lookInfo()
   }))
   h('add', (opts) => manager.add(opts))
   h('grab-page', (url) => fetchPageLinks(url, {
@@ -455,6 +592,17 @@ function registerIpc () {
     userAgent: manager.settings.userAgent || null
   }))
   h('grab-add', (opts) => addPicked(opts))
+  h('i18n', () => ({ lang: uiLang, languages: LANGUAGES, dict: uiDict }))
+  h('mini-action', (a) => getCompanions().action(a))
+  h('mini-window', (open) => getCompanions().toggleMini(open))
+  h('mini-drop', async ({ torrents = [], urls = [] } = {}) => {
+    for (const p of torrents) if (/\.torrent$/i.test(p) && fs.existsSync(p)) await manager.add({ torrentPath: p, start: 'now' })
+    const list = urls.filter((u) => isHttpUrl(u) || isFtpUrl(u) || isMagnet(u))
+    if (list.length) { showWindow(); promptAdd({ urls: list, source: 'mini' }) }
+  })
+  h('activity', () => activity.list())
+  h('activity-clear', () => activity.clear())
+  h('thumb', (id, size) => thumbnailFor(id, Math.min(256, Number(size) || 96)))
   h('stats', () => manager.stats.summary())
   h('stats-reset', async () => { manager.stats.reset(); await manager.stats.save(); return manager.stats.summary() })
   h('extract', async (id) => {
@@ -474,6 +622,9 @@ function registerIpc () {
   h('details', (id) => manager.details(id))
   h('select-files', (id, indexes) => manager.selectFiles(id, indexes))
   h('item-options', (id, patch) => manager.setItemOptions(id, patch))
+  h('relocate', (ids, dir) => manager.relocate(ids, dir))
+  h('move-to', (ids, targetId, after) => manager.moveTo(ids, targetId, after))
+  h('rename', (id, name) => manager.rename(id, name))
   h('move', (ids, dir) => manager.move(ids, dir))
   h('schedule', (ids, on) => manager.setScheduled(ids, on))
   h('clear-completed', () => manager.clearCompleted())
@@ -481,6 +632,15 @@ function registerIpc () {
     const before = manager.settings
     const s = await manager.updateSettings(patch)
     if ('startWithWindows' in patch) applyLoginItem()
+    if ('theme' in patch || 'windowEffect' in patch || 'accentColor' in patch) applyLook()
+    if ('miniOpen' in patch) getCompanions().toggleMini(!!patch.miniOpen)
+    if ('language' in patch && resolveLanguage(patch.language, app.getLocale()) !== uiLang) {
+      loadLanguage()
+      updateTrayMenu()
+      getCompanions().updateJumpList()
+      // Windows pick up the new language when they reload.
+      setTimeout(() => { for (const w of BrowserWindow.getAllWindows()) w.webContents.reload() }, 150)
+    }
     if ('browserPort' in patch && patch.browserPort !== before.browserPort) await integration.restart(s.browserPort)
     if ('browserIntegration' in patch) {
       if (s.browserIntegration && !integration.server) await integration.start()
@@ -594,7 +754,8 @@ function applyLoginItem () {
 // ---------------- app lifecycle ----------------
 
 app.on('second-instance', (_e, argv) => {
-  showWindow()
+  // Jump list entries (pause all, mini window, ...) do not need the main window.
+  if (!getCompanions().handleFlags(argv)) showWindow()
   handleArgs(argv)
 })
 
@@ -606,8 +767,10 @@ app.whenReady().then(async () => {
     app.setAsDefaultProtocolClient('osdm')
   }
   Menu.setApplicationMenu(null)
+  loadLanguage()
   registerIpc()
   const hidden = process.argv.includes('--hidden') || manager.settings.startMinimized
+  applyLook() // sets the theme source before the window exists
   createWindow(!hidden)
   createTray()
   manager.startLoops()
@@ -639,6 +802,10 @@ app.whenReady().then(async () => {
     }
     online = now
   }, 5000)
+  const c = getCompanions()
+  c.updateJumpList()
+  if (manager.settings.miniOpen) c.toggleMini(true)
+  c.handleFlags(process.argv)
   handleArgs(process.argv)
   log(`OSDM ${app.getVersion()} started`)
 })
@@ -656,6 +823,7 @@ app.on('before-quit', async (e) => {
     integration?.stop()
     await manager.saveSettings()
     await manager.shutdown()
+    await activity.save().catch(() => {})
   } catch (err) {
     log('shutdown error: ' + err.message)
   }

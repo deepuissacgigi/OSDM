@@ -14,12 +14,12 @@
     </div>
     <div class="search">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-      <input id="search" type="search" placeholder="Search downloads  (Ctrl+F)" spellcheck="false">
+      <input id="search" type="search" placeholder="Search downloads  (Ctrl+F)" aria-label="Search downloads" spellcheck="false">
     </div>
     <div class="titlebar-spacer"></div>
   </header>
 
-  <nav class="toolbar">
+  <nav class="toolbar" aria-label="Actions">
     <button class="tb primary" data-action="add" title="Add URL (Ctrl+N)"><i data-icon="plus"></i><span>Add URL</span></button>
     <button class="tb" data-action="add-torrent" title="Open .torrent file (Ctrl+O)"><i data-icon="magnet"></i><span>Torrent</span></button>
     <button class="tb" data-action="grab" title="Pick links from a web page (Ctrl+G)"><i data-icon="scan"></i><span>Pick links</span></button>
@@ -28,8 +28,8 @@
     <button class="tb" data-action="pause" data-needs-sel title="Pause (Space)"><i data-icon="pause"></i><span>Pause</span></button>
     <button class="tb" data-action="delete" data-needs-sel title="Delete (Del)"><i data-icon="trash"></i><span>Delete</span></button>
     <div class="sep"></div>
-    <button class="tb icon-only" data-action="move-up" data-needs-sel title="Move up in queue"><i data-icon="up"></i></button>
-    <button class="tb icon-only" data-action="move-down" data-needs-sel title="Move down in queue"><i data-icon="down"></i></button>
+    <button class="tb icon-only" data-action="move-up" data-needs-sel aria-label="Move up in queue" title="Move up in queue"><i data-icon="up"></i></button>
+    <button class="tb icon-only" data-action="move-down" data-needs-sel aria-label="Move down in queue" title="Move down in queue"><i data-icon="down"></i></button>
     <div class="sep"></div>
     <button class="tb" data-action="resume-all" title="Resume all"><i data-icon="playall"></i><span>Start all</span></button>
     <button class="tb" data-action="pause-all" title="Pause all"><i data-icon="stop"></i><span>Stop all</span></button>
@@ -39,32 +39,34 @@
   </nav>
 
   <div class="layout">
-    <aside class="sidebar" id="sidebar">
+    <aside class="sidebar" id="sidebar" aria-label="Filters">
+      <button class="side-toggle" id="sideToggle" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true"><i data-icon="list"></i></button>
       <div class="side-title">Status</div>
-      <a data-filter="all" class="active"><i data-icon="list"></i>All<b></b></a>
-      <a data-filter="active"><i data-icon="arrow"></i>Downloading<b></b></a>
-      <a data-filter="queued"><i data-icon="queue"></i>Queued<b></b></a>
-      <a data-filter="completed"><i data-icon="check"></i>Completed<b></b></a>
-      <a data-filter="paused"><i data-icon="pause"></i>Paused<b></b></a>
-      <a data-filter="error"><i data-icon="alert"></i>Failed<b></b></a>
-      <a data-filter="seeding"><i data-icon="upload"></i>Seeding<b></b></a>
-      <a data-filter="scheduled"><i data-icon="clock"></i>Scheduled<b></b></a>
+      <a data-filter="all" class="active" tabindex="0" role="button" title="All"><i data-icon="list"></i><span class="lbl">All</span><b></b></a>
+      <a data-filter="active" tabindex="0" role="button" title="Downloading"><i data-icon="arrow"></i><span class="lbl">Downloading</span><b></b></a>
+      <a data-filter="queued" tabindex="0" role="button" title="Queued"><i data-icon="queue"></i><span class="lbl">Queued</span><b></b></a>
+      <a data-filter="completed" tabindex="0" role="button" title="Completed"><i data-icon="check"></i><span class="lbl">Completed</span><b></b></a>
+      <a data-filter="paused" tabindex="0" role="button" title="Paused"><i data-icon="pause"></i><span class="lbl">Paused</span><b></b></a>
+      <a data-filter="error" tabindex="0" role="button" title="Failed"><i data-icon="alert"></i><span class="lbl">Failed</span><b></b></a>
+      <a data-filter="seeding" tabindex="0" role="button" title="Seeding"><i data-icon="upload"></i><span class="lbl">Seeding</span><b></b></a>
+      <a data-filter="scheduled" tabindex="0" role="button" title="Scheduled"><i data-icon="clock"></i><span class="lbl">Scheduled</span><b></b></a>
       <div class="side-title">Categories</div>
-      <a data-filter="cat:Compressed"><i data-icon="cat-Compressed"></i>Compressed<b></b></a>
-      <a data-filter="cat:Documents"><i data-icon="cat-Documents"></i>Documents<b></b></a>
-      <a data-filter="cat:Music"><i data-icon="cat-Music"></i>Music<b></b></a>
-      <a data-filter="cat:Video"><i data-icon="cat-Video"></i>Video<b></b></a>
-      <a data-filter="cat:Programs"><i data-icon="cat-Programs"></i>Programs<b></b></a>
-      <a data-filter="cat:Images"><i data-icon="cat-Images"></i>Images<b></b></a>
-      <a data-filter="cat:Torrents"><i data-icon="cat-Torrents"></i>Torrents<b></b></a>
-      <a data-filter="cat:Other"><i data-icon="cat-Other"></i>Other<b></b></a>
+      <a data-filter="cat:Compressed" tabindex="0" role="button" title="Compressed"><i data-icon="cat-Compressed"></i><span class="lbl">Compressed</span><b></b></a>
+      <a data-filter="cat:Documents" tabindex="0" role="button" title="Documents"><i data-icon="cat-Documents"></i><span class="lbl">Documents</span><b></b></a>
+      <a data-filter="cat:Music" tabindex="0" role="button" title="Music"><i data-icon="cat-Music"></i><span class="lbl">Music</span><b></b></a>
+      <a data-filter="cat:Video" tabindex="0" role="button" title="Video"><i data-icon="cat-Video"></i><span class="lbl">Video</span><b></b></a>
+      <a data-filter="cat:Programs" tabindex="0" role="button" title="Programs"><i data-icon="cat-Programs"></i><span class="lbl">Programs</span><b></b></a>
+      <a data-filter="cat:Images" tabindex="0" role="button" title="Images"><i data-icon="cat-Images"></i><span class="lbl">Images</span><b></b></a>
+      <a data-filter="cat:Torrents" tabindex="0" role="button" title="Torrents"><i data-icon="cat-Torrents"></i><span class="lbl">Torrents</span><b></b></a>
+      <a data-filter="cat:Other" tabindex="0" role="button" title="Other"><i data-icon="cat-Other"></i><span class="lbl">Other</span><b></b></a>
       <div class="side-spacer"></div>
-      <button class="side-link" data-action="stats"><i data-icon="chart"></i>Statistics</button>
+      <button class="side-link" data-action="activity" title="Activity"><i data-icon="list"></i><span class="lbl">Activity</span></button>
+      <button class="side-link" data-action="stats" title="Statistics"><i data-icon="chart"></i><span class="lbl">Statistics</span></button>
     </aside>
 
     <main class="main">
-      <div class="table-wrap" id="tableWrap">
-        <table class="list" id="list">
+      <div class="table-wrap" id="tableWrap" tabindex="0" aria-label="Downloads">
+        <table class="list" id="list" role="grid" aria-multiselectable="true" aria-label="Downloads">
           <thead>
             <tr>
               <th data-sort="filename" data-col="name">Name</th>
@@ -81,10 +83,20 @@
         <div class="empty" id="empty">
           <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
           <h2>No downloads here</h2>
-          <p>Paste a link with <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop a link or .torrent file on this window, or click <b>Add URL</b>.</p>
+          <p>Paste a link with Ctrl+V, drop a link or .torrent file on this window, or click Add URL.</p>
         </div>
       </div>
 
+      <div class="selbar" id="selBar" role="toolbar" aria-label="Selected downloads" hidden>
+        <b id="selCount" aria-live="polite"></b>
+        <button data-sel="resume"><i data-icon="play"></i><span>Resume</span></button>
+        <button data-sel="pause"><i data-icon="pause"></i><span>Pause</span></button>
+        <button data-sel="top"><i data-icon="up"></i><span>To top</span></button>
+        <button data-sel="folder"><i data-icon="folder"></i><span>Move to folder</span></button>
+        <button data-sel="limit"><i data-icon="turtle"></i><span>Speed limit</span></button>
+        <button data-sel="delete" class="danger"><i data-icon="trash"></i><span>Delete</span></button>
+        <button data-sel="clear" class="icon" aria-label="Clear selection" title="Clear selection"><i data-icon="x"></i></button>
+      </div>
       <section class="details" id="details" hidden>
         <div class="details-head">
           <div class="tabs" id="detailTabs">
@@ -112,12 +124,14 @@
     <span class="stat muted" id="sIntegration"></span>
   </footer>
 
-  <div class="menu" id="ctxMenu" hidden></div>
+  <div class="menu" id="ctxMenu" role="menu" hidden></div>
+  <div id="srLive" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div class="toasts" id="toasts"></div>
   <div class="drop-overlay" id="dropOverlay" hidden><div>Drop links or .torrent files to download</div></div>
   <div class="modal-root" id="modalRoot"></div>
 
   <script src="icons.js"></script>
+  <script src="i18n.js"></script>
   <script src="app.js" type="module"></script>
 </body>
 </html>
