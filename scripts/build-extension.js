@@ -104,8 +104,13 @@ function build () {
     const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) }]
     for (const f of files) entries.push({ name: f, data: fs.readFileSync(path.join(src, f)) })
     const file = path.join(out, `osdm-extension-${browser}-${version}.zip`)
-    fs.writeFileSync(file, makeZip(entries))
-    console.log(`${path.relative(root, file)}  (${entries.length} files)`)
+    try {
+      fs.writeFileSync(file, makeZip(entries))
+      console.log(`${path.relative(root, file)}  (${entries.length} files)`)
+    } catch (err) {
+      // Another program (a browser or a virus scanner) can hold an old zip open on Windows; the unpacked copy below is what signing uses.
+      console.warn(`could not write ${path.relative(root, file)}: ${err.code || err.message} - close whatever has it open to refresh it`)
+    }
   }
   // Unpacked Firefox copy for testing in about:debugging.
   const ff = path.join(out, 'firefox')
