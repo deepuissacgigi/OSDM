@@ -13,6 +13,7 @@ import { Updater } from './updater.js'
 import { StateDiffer } from './state-diff.js'
 import { ActivityLog } from './activity.js'
 import { Companions } from './companions.js'
+import { draw as drawLogo } from './logo.js'
 import { LANGUAGES, resolveLanguage, loadDictionary, translate } from './i18n.js'
 import { scanWithDefender, isArchive, extractArchive, systemTar } from './postprocess.js'
 import { classifyLinks, fetchPageLinks, cookieHeaderFor } from './grabber.js'
@@ -234,9 +235,48 @@ systemPreferences.on?.('accent-color-changed', () => send('look', lookInfo()))
 
 // ---------------- tray ----------------
 
+// The tray icon plays a short "arrow arrives" loop while downloads are running.
+const TRAY_FRAMES = 16
+const TRAY_INTERVAL = 80
+let trayFrames = null
+let trayTimer = null
+let trayFrame = 0
+
+function logoFrames () {
+  if (!trayFrames) {
+    trayFrames = []
+    const size = 32
+    for (let n = 0; n < TRAY_FRAMES; n++) {
+      const rgba = drawLogo(size, n / (TRAY_FRAMES - 1))
+      const bgra = Buffer.alloc(rgba.length) // Windows wants BGRA
+      for (let i = 0; i < rgba.length; i += 4) { bgra[i] = rgba[i + 2]; bgra[i + 1] = rgba[i + 1]; bgra[i + 2] = rgba[i]; bgra[i + 3] = rgba[i + 3] }
+      trayFrames.push(nativeImage.createFromBitmap(bgra, { width: size, height: size, scaleFactor: 2 }))
+    }
+  }
+  return trayFrames
+}
+
+function setTrayAnimation (on) {
+  if (!tray) return
+  if (on && !trayTimer) {
+    const frames = logoFrames()
+    trayTimer = setInterval(() => {
+      if (!tray || tray.isDestroyed()) return
+      trayFrame = (trayFrame + 1) % frames.length
+      tray.setImage(frames[trayFrame])
+    }, TRAY_INTERVAL)
+  } else if (!on && trayTimer) {
+    clearInterval(trayTimer)
+    trayTimer = null
+    trayFrame = 0
+    if (!tray.isDestroyed()) tray.setImage(trayIdleImage())
+  }
+}
+
+const trayIdleImage = () => nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })
+
 function createTray () {
-  const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })
-  tray = new Tray(img)
+  tray = new Tray(trayIdleImage())
   tray.setToolTip('Open Source Download Manager')
   tray.on('click', () => (manager.settings.trayClick === 'window' ? showWindow() : getCompanions().togglePopup(tray)))
   tray.on('double-click', showWindow)
@@ -394,6 +434,7 @@ manager.on('state', (state) => {
   companions?.update()
   if (tray) tray.setToolTip(active ? `Open Source Download Manager — ${active} active\n↓ ${fmtSpeed(down)}  ↑ ${fmtSpeed(up)}` : 'Open Source Download Manager')
   const busy = active > 0
+  setTrayAnimation(busy && manager.settings.trayAnimation !== false)
   if (busy && manager.settings.preventSleep && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension')
   if ((!busy || !manager.settings.preventSleep) && sleepBlocker !== null) { powerSaveBlocker.stop(sleepBlocker); sleepBlocker = null }
 })
@@ -828,6 +869,7 @@ app.on('before-quit', async (e) => {
     log('shutdown error: ' + err.message)
   }
   shutdownDone = true
+  setTrayAnimation(false)
   tray?.destroy()
   app.quit()
 })

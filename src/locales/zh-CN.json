@@ -264,5 +264,6 @@
   "Add a link or magnet": "添加链接或磁力链接",
   "Small always-on-top window": "始终置顶的小窗口",
   "Resume all downloads": "继续所有下载",
-  "Pause all downloads": "暂停所有下载"
+  "Pause all downloads": "暂停所有下载",
+  "Animate the tray icon while downloading": "下载时让托盘图标播放动画"
 }

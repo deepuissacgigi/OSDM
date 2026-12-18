@@ -264,5 +264,6 @@
   "Add a link or magnet": "Añadir un enlace o magnet",
   "Small always-on-top window": "Ventana pequeña siempre visible",
   "Resume all downloads": "Reanudar todas las descargas",
-  "Pause all downloads": "Pausar todas las descargas"
+  "Pause all downloads": "Pausar todas las descargas",
+  "Animate the tray icon while downloading": "Animar el icono de la bandeja mientras se descarga"
 }

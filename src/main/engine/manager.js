@@ -66,6 +66,7 @@ export function defaultSettings (downloadDir) {
     miniOpen: false,
     miniBounds: null,
     trayClick: 'popup',
+    trayAnimation: true,
     accentColor: 'system',
     welcomeDone: false,
     autoRetryMinutes: 2,

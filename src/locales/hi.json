@@ -264,5 +264,6 @@
   "Add a link or magnet": "लिंक या मैग्नेट जोड़ें",
   "Small always-on-top window": "हमेशा ऊपर रहने वाली छोटी विंडो",
   "Resume all downloads": "सभी डाउनलोड फिर शुरू करें",
-  "Pause all downloads": "सभी डाउनलोड रोकें"
+  "Pause all downloads": "सभी डाउनलोड रोकें",
+  "Animate the tray icon while downloading": "डाउनलोड के दौरान ट्रे आइकन को एनिमेट करें"
 }

@@ -1793,6 +1793,7 @@ function openSettings (tab = 'general') {
       <label class="check"><input type="checkbox" data-k="startWithWindows"> Start Open Source Download Manager when Windows starts</label>
       <label class="check"><input type="checkbox" data-k="startMinimized"> Start minimized to the tray</label>
       <label class="check"><input type="checkbox" data-k="closeToTray"> Closing the window keeps the app running in the tray</label>
+      <label class="check"><input type="checkbox" data-k="trayAnimation"> Animate the tray icon while downloading</label>
       <label class="check"><input type="checkbox" data-k="miniOpen"> Show the mini window (always on top; drop links on it)</label>
       <label class="field" style="margin-top:10px"><span>Clicking the tray icon</span><select data-k="trayClick"><option value="popup">Shows a list of downloads</option><option value="window">Opens the main window</option></select></label>
       <label class="check"><input type="checkbox" data-k="notifications"> Show notifications</label>
