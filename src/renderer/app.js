@@ -731,7 +731,7 @@ function revealItem (id) {
   if (grouping()) collapsedGroups.delete(groupOf(i.addedAt || 0))
   render()
   selectOnly(id)
-  rowEls.get(id)?.scrollIntoView({ block: 'center' })
+  revealRow(id, 'center')
 }
 
 // ---------------- activity log ----------------
@@ -858,17 +858,99 @@ function moveCursor (list, n, extend) {
     state.selectFrom = null
     selectOnly(id)
   }
-  rowEls.get(id)?.scrollIntoView({ block: 'nearest' })
+  revealRow(id, 'nearest')
   const i = state.byId.get(id)
   if (i) say(`${i.filename}, ${STATUS_LABEL[i.status] || i.status}, ${Math.floor(progressOf(i) * 100)} percent${state.selected.size > 1 ? ', ' + state.selected.size + ' selected' : ''}`)
+}
+
+// Long lists draw only the entries near the viewport (rows and date headers); two spacer rows keep the scroll bar honest.
+const VIRTUAL_MIN = 120
+const OVERSCAN = 20
+const HEAD_H = 33
+let rowH = 0
+let groupH = 34
+let model = [] // { i: item } or { g: label, n: count }
+let offsets = [0] // top of every entry in px, plus the total height at the end
+let win = { from: 0, to: 0, total: 0 }
+let spacerTop = null
+let spacerBottom = null
+
+function makeSpacer () {
+  const tr = document.createElement('tr')
+  tr.className = 'spacer'
+  tr.setAttribute('aria-hidden', 'true')
+  tr.innerHTML = '<td colspan="7" style="padding:0;border:0"></td>'
+  return tr
+}
+
+function windowFor () {
+  const wrap = $('#tableWrap')
+  const top = Math.max(0, wrap.scrollTop - HEAD_H)
+  const bottom = top + wrap.clientHeight
+  const at = (y) => {
+    let lo = 0
+    let hi = model.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (offsets[mid] <= y) lo = mid; else hi = mid - 1
+    }
+    return Math.max(0, lo)
+  }
+  return { from: Math.max(0, at(top) - OVERSCAN), to: Math.min(model.length, at(bottom) + 1 + OVERSCAN) }
+}
+
+/** Scroll a row into view, even when it is outside the drawn window. */
+function revealRow (id, block = 'nearest') {
+  let tr = rowEls.get(id)
+  if (!tr) {
+    const k = model.findIndex((e) => e.i && e.i.id === id)
+    if (k < 0) return
+    const wrap = $('#tableWrap')
+    wrap.scrollTop = Math.max(0, offsets[k] + HEAD_H - (block === 'center' ? wrap.clientHeight / 2 : 80))
+    render()
+    tr = rowEls.get(id)
+  }
+  tr?.scrollIntoView({ block })
 }
 
 function render () {
   const tbody = $('#rows')
   const list = visibleItems()
-  const ids = new Set(list.map((i) => i.id))
+  const groups = grouping() ? new Map() : null
+  if (groups) for (const i of list) { const g = groupOf(i.addedAt || 0); groups.set(g, (groups.get(g) || 0) + 1) }
+  model = []
+  if (groups) {
+    let cur = null
+    for (const i of list) {
+      const g = groupOf(i.addedAt || 0)
+      if (g !== cur) { cur = g; model.push({ g, n: groups.get(g) }) }
+      if (!collapsedGroups.has(g)) model.push({ i })
+    }
+  } else for (const i of list) model.push({ i })
+  const virtual = model.length > VIRTUAL_MIN
+  const ih = rowH || 37
+  offsets = new Array(model.length + 1)
+  let y = 0
+  for (let k = 0; k < model.length; k++) { offsets[k] = y; y += model[k].g !== undefined ? groupH : ih }
+  offsets[model.length] = y
+  let from = 0
+  let to = model.length
+  if (virtual) ({ from, to } = windowFor())
+  // The date header the first drawn row belongs to stays drawn, so it can stick to the top.
+  let lead = null
+  if (virtual && from > 0 && model[from].g === undefined) {
+    for (let k = from - 1; k >= 0; k--) if (model[k].g !== undefined) { lead = model[k]; break }
+  }
+  const slice = model.slice(from, to)
+  win = { from, to, total: model.length }
+  const ids = new Set()
+  for (const e of slice) if (e.i) ids.add(e.i.id)
   for (const [id, tr] of rowEls) {
-    if (!state.byId.has(id)) { tr.remove(); rowEls.delete(id) } else if (!ids.has(id)) tr.remove()
+    if (!state.byId.has(id) || (virtual && !ids.has(id))) {
+      tr.remove()
+      rowEls.delete(id)
+      thumbObserver.unobserve(tr)
+    } else if (!ids.has(id)) tr.remove()
   }
   let prev = null
   const place = (el) => {
@@ -876,21 +958,25 @@ function render () {
     if (expected !== el) tbody.insertBefore(el, expected)
     prev = el
   }
-  const groups = grouping() ? new Map() : null
-  if (groups) for (const i of list) { const g = groupOf(i.addedAt || 0); groups.set(g, (groups.get(g) || 0) + 1) }
-  let currentGroup = null
-  for (const i of list) {
-    if (groups) {
-      const g = groupOf(i.addedAt || 0)
-      if (g !== currentGroup) { currentGroup = g; place(groupEl(g, groups.get(g))) }
-      if (collapsedGroups.has(g)) { rowEls.get(i.id)?.remove(); continue }
-    }
+  const usedGroups = new Set()
+  if (virtual) {
+    spacerTop ||= makeSpacer()
+    place(spacerTop)
+    spacerTop.firstChild.style.height = Math.max(0, offsets[from] - (lead ? groupH : 0)) + 'px'
+  } else if (spacerTop?.parentNode) { spacerTop.remove(); spacerBottom?.remove() }
+  if (lead) { place(groupEl(lead.g, lead.n)); usedGroups.add(lead.g) }
+  for (const e of slice) {
+    if (e.g !== undefined) { place(groupEl(e.g, e.n)); usedGroups.add(e.g); continue }
+    const i = e.i
     let tr = rowEls.get(i.id)
     const fresh = !tr
     if (fresh) {
       tr = buildRow(i)
       rowEls.set(i.id, tr)
-      if (firstPaintDone) {
+      // Rows that scroll back into view must show the current selection.
+      if (state.selected.has(i.id)) { tr.classList.add('sel'); tr.setAttribute('aria-selected', 'true') }
+      if (i.id === state.anchor) tr.classList.add('cursor')
+      if (firstPaintDone && Date.now() - (i.addedAt || 0) < 4000) {
         tr.classList.add('fresh')
         setTimeout(() => tr.classList.remove('fresh'), 400)
       }
@@ -901,7 +987,22 @@ function render () {
     }
     place(tr)
   }
-  for (const [g, el] of groupEls) if (!groups || !groups.has(g)) { el.remove(); if (!groups) groupEls.delete(g) }
+  if (virtual) {
+    spacerBottom ||= makeSpacer()
+    place(spacerBottom)
+    spacerBottom.firstChild.style.height = (offsets[model.length] - offsets[to]) + 'px'
+    spacerTop.firstChild.colSpan = spacerBottom.firstChild.colSpan = visibleColumnCount()
+  }
+  // Row heights are measured, not assumed: font size, density and zoom all change them.
+  const sampleRow = slice.find((e) => e.i && rowEls.has(e.i.id))
+  const rh = sampleRow ? rowEls.get(sampleRow.i.id).getBoundingClientRect().height : 0
+  const sampleGroup = slice.find((e) => e.g !== undefined)
+  const gh = sampleGroup ? groupEl(sampleGroup.g, sampleGroup.n).getBoundingClientRect().height : 0
+  let remeasure = false
+  if (rh > 10 && Math.abs(rh - rowH) > 0.5) { rowH = rh; remeasure = virtual }
+  if (gh > 10 && Math.abs(gh - groupH) > 0.5) { groupH = gh; remeasure = remeasure || virtual }
+  if (remeasure) scheduleRender()
+  for (const [g, el] of groupEls) if (!usedGroups.has(g)) { el.remove(); if (!groups) groupEls.delete(g) }
   // Rows hidden by the filter stay dirty until they are shown again.
   if (!dirtyRows) dirtyRows = new Set(state.items.filter((x) => !ids.has(x.id)).map((x) => x.id))
   $('#empty').hidden = list.length > 0
@@ -2353,6 +2454,16 @@ function applyState (msg) {
 api.on('state', applyState)
 // Column count changes with the window width (narrow windows hide columns).
 window.addEventListener('resize', () => scheduleRender())
+{
+  const wrap = $('#tableWrap')
+  wrap.addEventListener('scroll', () => {
+    if (win.total <= VIRTUAL_MIN) return
+    const want = windowFor()
+    // Redraw only when the viewport gets close to the edge of what is drawn.
+    if ((want.from < win.from + OVERSCAN / 2 && win.from > 0) || (want.to > win.to - OVERSCAN / 2 && win.to < win.total)) scheduleRender()
+  }, { passive: true })
+  new ResizeObserver(() => { if (win.total > VIRTUAL_MIN) scheduleRender() }).observe(wrap)
+}
 api.on('settings', (s) => { state.settings = s; applyTheme(systemDark); renderStatusBar() })
 api.on('theme', (t) => { systemDark = t === 'dark'; applyTheme(systemDark); drawSpeedGraph() })
 api.on('look', (l) => applyLook(l))

@@ -63,8 +63,13 @@ export async function httpRequest (url, opts = {}) {
   } = opts
 
   let current = url
+  let origin = null
+  let sendCredentials = true
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const u = new URL(current)
+    // A redirect to another site (or from https to http) must not receive the caller's cookies or login.
+    if (origin === null) origin = u
+    else if (u.hostname !== origin.hostname || (origin.protocol === 'https:' && u.protocol !== 'https:')) sendCredentials = false
     const isHttps = u.protocol === 'https:'
     if (!isHttps && u.protocol !== 'http:') throw new Error(`Unsupported protocol ${u.protocol}`)
     const port = Number(u.port) || (isHttps ? 443 : 80)
@@ -76,7 +81,10 @@ export async function httpRequest (url, opts = {}) {
       'Accept-Encoding': 'identity',
       ...headers
     }
-    if (u.username) {
+    if (!sendCredentials) {
+      for (const k of Object.keys(reqHeaders)) if (/^(cookie|authorization|proxy-authorization)$/i.test(k)) delete reqHeaders[k]
+    }
+    if (u.username && sendCredentials) {
       reqHeaders.Authorization = 'Basic ' + Buffer.from(decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password)).toString('base64')
     }
 

@@ -8,7 +8,7 @@ import { Stats } from '../stats.js'
 import { MediaDownload, MediaTools, isMediaSite, isStreamUrl } from './media-download.js'
 import { TokenBucket } from './throttle.js'
 import {
-  uid, categoryFor, writeJsonAtomic, isMagnet, isHttpUrl, expandBatchPattern, filenameFromUrl, sanitizeFilename
+  uid, categoryFor, writeJsonAtomic, writeTextAtomic, isMagnet, isHttpUrl, expandBatchPattern, filenameFromUrl, sanitizeFilename
 } from './util.js'
 
 export const ACTIVE = new Set(['connecting', 'downloading', 'verifying', 'processing', 'awaiting-selection'])
@@ -170,6 +170,8 @@ export class DownloadManager extends EventEmitter {
 
   load () {
     fs.mkdirSync(this.dataDir, { recursive: true })
+    // Cookie files for video downloads are deleted when each one finishes; a crash can leave some behind.
+    fs.rm(path.join(this.dataDir, 'cookies'), { recursive: true, force: true }, () => {})
     this.stats.load()
     try {
       const s = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8'))
@@ -190,9 +192,9 @@ export class DownloadManager extends EventEmitter {
 
   async save () {
     this.dirty = false
-    const strip = (k, v) => (k.startsWith('_') ? undefined : v)
-    const items = JSON.parse(JSON.stringify(this.items, strip))
-    await writeJsonAtomic(this.itemsFile, items)
+    // Fields starting with "_" are runtime-only. One compact pass: no copy of the list, no indentation.
+    const text = JSON.stringify(this.items, (k, v) => (k.charCodeAt(0) === 95 ? undefined : v))
+    await writeTextAtomic(this.itemsFile, text)
   }
 
   async saveSettings () {
@@ -684,7 +686,7 @@ export class DownloadManager extends EventEmitter {
       if (!item) continue
       try {
         if (item.status === 'completed' && item.type !== 'torrent' && item.path) {
-          if (path.dirname(item.path) === path.resolve(dir)) continue
+          if (path.dirname(item.path).toLowerCase() === path.resolve(dir).toLowerCase()) continue
           if (!fs.existsSync(item.path)) throw new Error('the file is no longer there')
           const target = uniqueTarget(path.join(dir, path.basename(item.path)))
           try { await fs.promises.rename(item.path, target) } catch (err) {
@@ -928,7 +930,10 @@ export class DownloadManager extends EventEmitter {
   }
 
   emitState (full) {
-    this.emit('state', { items: this.snapshot(), totals: this.totals(), full })
+    // The list is built only if a listener asks for it: nothing is drawn while the window is hidden.
+    const self = this
+    let items = null
+    this.emit('state', { get items () { return items || (items = self.snapshot()) }, totals: this.totals(), full })
   }
 
   details (id) {

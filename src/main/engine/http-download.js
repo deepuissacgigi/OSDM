@@ -370,8 +370,11 @@ export class HttpDownload extends EventEmitter {
     let buffered = 0
     const flush = async () => {
       if (!buffered || !this.fh) return
-      const n = buffered
-      const data = bufs.length === 1 ? bufs[0] : Buffer.concat(bufs, n)
+      // The segment may have been split while we were buffering: keep only the bytes that are still ours.
+      const n = Math.min(buffered, seg.end - seg.pos + 1)
+      if (n <= 0) { bufs = []; buffered = 0; return }
+      const all = bufs.length === 1 ? bufs[0] : Buffer.concat(bufs, buffered)
+      const data = n < all.length ? all.subarray(0, n) : all
       bufs = []
       buffered = 0
       await this.fh.write(data, 0, n, seg.pos)

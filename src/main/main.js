@@ -1,6 +1,6 @@
 import {
   app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, clipboard,
-  nativeImage, nativeTheme, powerSaveBlocker, net, systemPreferences
+  nativeImage, nativeTheme, powerSaveBlocker, net, systemPreferences, session
 } from 'electron'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -601,7 +601,8 @@ function handleArgs (argv) {
   for (const a of items) {
     if (isMagnet(a)) promptAdd({ urls: [a], source: 'shell' })
     else if (/^osdm:/i.test(a)) {
-      const target = decodeURIComponent(a.replace(/^osdm:(\/\/)?/i, '').replace(/^add\/?\?url=/i, ''))
+      let target = ''
+      try { target = decodeURIComponent(a.replace(/^osdm:(\/\/)?/i, '').replace(/^add\/?\?url=/i, '')) } catch { continue }
       if (isHttpUrl(target) || isFtpUrl(target) || isMagnet(target)) promptAdd({ urls: [target], source: 'shell' })
     } else if (/\.torrent$/i.test(a) && fs.existsSync(a)) promptAdd({ torrentPath: a, source: 'shell' })
     else if (isHttpUrl(a) || isFtpUrl(a)) promptAdd({ urls: [a], source: 'shell' })
@@ -698,7 +699,12 @@ async function thumbnailFor (id, size = 96) {
 // ---------------- IPC ----------------
 
 function registerIpc () {
-  const h = (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args))
+  // Only the app's own pages (src/renderer/*.html) may call into the main process.
+  const OWN_PAGE = /^file:\/\/\/.+\/src\/renderer\/[\w.-]+\.html(#.*)?$/i
+  const h = (channel, fn) => ipcMain.handle(channel, (e, ...args) => {
+    if (!OWN_PAGE.test(e.senderFrame?.url || '')) throw new Error('Blocked: unknown sender')
+    return fn(...args)
+  })
 
   h('init', () => ({
     items: manager.snapshot(),
@@ -753,6 +759,8 @@ function registerIpc () {
     const f = item?.files?.[index]
     if (!item || item.type !== 'torrent' || !f || !item.path) return 'Not found'
     const target = item.files.length === 1 ? item.path : path.join(item.path, f.path)
+    const base = path.resolve(item.path)
+    if (path.resolve(target) !== base && !path.resolve(target).startsWith(base + path.sep)) return 'Not found'
     if (!fs.existsSync(target)) return 'The file has not been written yet'
     return (await shell.openPath(target)) || null
   })
@@ -825,7 +833,6 @@ function registerIpc () {
     else if (item?.tempPath && fs.existsSync(item.tempPath)) shell.showItemInFolder(item.tempPath)
     else shell.openPath(item?.dir || manager.settings.downloadDir)
   })
-  h('open-path', (p) => shell.openPath(p))
   h('open-external', (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url) })
   h('copy', (text) => clipboard.writeText(String(text)))
   h('read-clipboard', () => clipboard.readText())
@@ -1010,3 +1017,12 @@ app.on('before-quit', async (e) => {
 })
 
 export { ACTIVE }
+
+// No page in this app needs the camera, location, notifications from the web, and so on, and no page may embed a webview.
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
+})
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-attach-webview', (e) => e.preventDefault())
+})

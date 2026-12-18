@@ -204,7 +204,7 @@ export class MediaTools {
     const bin = this.ytdlp
     if (!bin) return Promise.reject(new Error('yt-dlp is not installed'))
     return new Promise((resolve, reject) => {
-      execFile(bin, ['-J', '--no-playlist', '--no-warnings', url], { timeout: 60000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, out, errOut) => {
+      execFile(bin, ['-J', '--no-playlist', '--no-warnings', '--', url], { timeout: 60000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, out, errOut) => {
         if (err) return reject(new Error(String(errOut || err.message).trim().split('\n').pop()))
         try {
           const j = JSON.parse(out)
@@ -274,15 +274,15 @@ export class MediaDownload extends EventEmitter {
     }
     if (media.thumbnail && ffmpeg) args.push('--embed-thumbnail')
     if (media.subtitles) args.push('--write-subs', '--sub-langs', 'en.*,live_chat-', '--embed-subs')
-    if (item.referer) args.push('--referer', item.referer)
+    if (item.referer) args.push('--referer=' + item.referer)
     const ua = item.headers?.['User-Agent'] || this.settings.userAgent
-    if (ua) args.push('--user-agent', ua)
-    if (this.settings.proxyEnabled && this.settings.proxy) args.push('--proxy', /^\w+:\/\//.test(this.settings.proxy) ? this.settings.proxy : 'http://' + this.settings.proxy)
+    if (ua) args.push('--user-agent=' + ua)
+    if (this.settings.proxyEnabled && this.settings.proxy) args.push('--proxy=' + (/^\w+:\/\//.test(this.settings.proxy) ? this.settings.proxy : 'http://' + this.settings.proxy))
     const limit = item.speedLimit || this.settings.speedLimit
     if (limit > 0) args.push('-r', String(limit))
     // Cookies from the extension (the page's sign-in) win over reading a browser profile.
-    if (cookieFile) args.push('--cookies', cookieFile)
-    else if (this.settings.mediaCookiesBrowser) args.push('--cookies-from-browser', this.settings.mediaCookiesBrowser)
+    if (cookieFile) args.push('--cookies=' + cookieFile)
+    else if (this.settings.mediaCookiesBrowser) args.push('--cookies-from-browser=' + this.settings.mediaCookiesBrowser)
     args.push('--', item.url)
     return args
   }

@@ -67,6 +67,8 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i
 export function sanitizeFilename (name, fallback = 'download') {
   let n = String(name || '')
     .replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '_')
+    // Direction overrides make "invoice\u202Efdp.exe" look like a PDF.
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/[. ]+$/, '')
     .trim()
   if (!n) n = fallback
@@ -130,9 +132,9 @@ export function uniquePath (p, taken = new Set()) {
 }
 
 /** Expand batch patterns like http://x/img[001-120].jpg or [a-z]. */
-export function expandBatchPattern (url) {
+export function expandBatchPattern (url, budget = { left: 5000 }) {
   const m = /\[(\d+)-(\d+)\]|\[([a-z])-([a-z])\]/i.exec(url)
-  if (!m) return [url]
+  if (!m) { budget.left--; return [url] }
   const out = []
   if (m[1] !== undefined) {
     const width = m[1].length
@@ -140,14 +142,15 @@ export function expandBatchPattern (url) {
     const b = parseInt(m[2], 10)
     const step = a <= b ? 1 : -1
     for (let i = a; step > 0 ? i <= b : i >= b; i += step) {
-      if (out.length > 10000) break
-      out.push(...expandBatchPattern(url.slice(0, m.index) + String(i).padStart(width, '0') + url.slice(m.index + m[0].length)))
+      if (budget.left <= 0) break // [1-999][1-999] must not turn into a million links
+      for (const x of expandBatchPattern(url.slice(0, m.index) + String(i).padStart(width, '0') + url.slice(m.index + m[0].length), budget)) out.push(x)
     }
   } else {
     const a = m[3].charCodeAt(0)
     const b = m[4].charCodeAt(0)
     for (let c = Math.min(a, b); c <= Math.max(a, b); c++) {
-      out.push(...expandBatchPattern(url.slice(0, m.index) + String.fromCharCode(c) + url.slice(m.index + m[0].length)))
+      if (budget.left <= 0) break
+      for (const x of expandBatchPattern(url.slice(0, m.index) + String.fromCharCode(c) + url.slice(m.index + m[0].length), budget)) out.push(x)
     }
   }
   return out
@@ -201,10 +204,14 @@ export async function hashFile (file, algo) {
 }
 
 /** Write JSON atomically (write temp file, then rename). */
-export async function writeJsonAtomic (file, data) {
+export async function writeTextAtomic (file, text) {
   const tmp = file + '.tmp'
-  await fs.promises.writeFile(tmp, JSON.stringify(data, null, 1))
+  await fs.promises.writeFile(tmp, text)
   await fs.promises.rename(tmp, file)
+}
+
+export async function writeJsonAtomic (file, data) {
+  await writeTextAtomic(file, JSON.stringify(data, null, 1))
 }
 
 /**
