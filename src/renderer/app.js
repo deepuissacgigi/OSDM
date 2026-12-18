@@ -1108,16 +1108,24 @@ function detailFiles (body, d) {
   const files = d.files || []
   if (!files.length) { body.innerHTML = '<p class="muted">Waiting for torrent metadata…</p>'; return }
   delete body.dataset.filesDirty
+  const pri = (f) => `<select data-pri="${f.index}" aria-label="Priority of ${esc(f.path)}"><option value="high"${f.priority === 'high' ? ' selected' : ''}>High</option><option value="normal"${!f.priority || f.priority === 'normal' ? ' selected' : ''}>Normal</option><option value="low"${f.priority === 'low' ? ' selected' : ''}>Low</option></select>`
   body.innerHTML = `<div class="row" style="margin-bottom:8px">
       <button class="btn small" data-f="all">Select all</button><button class="btn small" data-f="none">Select none</button>
+      <label class="check" style="margin:0 0 0 8px" title="Fetch pieces from the start of the file first, so you can play it while it downloads"><input type="checkbox" id="seqBox" ${d.sequential ? 'checked' : ''}> Download in order (play while downloading)</label>
       <div class="grow"></div><button class="btn small primary" data-f="apply">Apply selection</button></div>
     <div class="files-list">${files.map((f) => `<label><input type="checkbox" data-idx="${f.index}" ${f.selected ? 'checked' : ''}>
-      <span title="${esc(f.path)}">${esc(f.path)}</span><small>${fmtBytes(f.downloaded)} / ${fmtBytes(f.length)}</small></label>`).join('')}</div>`
-  body.querySelectorAll('input').forEach((cb) => cb.addEventListener('change', () => { body.dataset.filesDirty = '1' }))
-  body.querySelector('[data-f="all"]').onclick = () => { body.querySelectorAll('input').forEach((x) => { x.checked = true }); body.dataset.filesDirty = '1' }
-  body.querySelector('[data-f="none"]').onclick = () => { body.querySelectorAll('input').forEach((x) => { x.checked = false }); body.dataset.filesDirty = '1' }
+      <span title="${esc(f.path)}">${esc(f.path)}</span><small>${fmtBytes(f.downloaded)} / ${fmtBytes(f.length)}</small>
+      ${pri(f)}<button class="btn small" type="button" data-play="${f.index}" ${f.downloaded > 0 ? '' : 'disabled'} title="Open this file with its default app">Play</button></label>`).join('')}</div>`
+  body.querySelectorAll('input[data-idx]').forEach((cb) => cb.addEventListener('change', () => { body.dataset.filesDirty = '1' }))
+  body.querySelector('[data-f="all"]').onclick = () => { body.querySelectorAll('input[data-idx]').forEach((x) => { x.checked = true }); body.dataset.filesDirty = '1' }
+  body.querySelector('[data-f="none"]').onclick = () => { body.querySelectorAll('input[data-idx]').forEach((x) => { x.checked = false }); body.dataset.filesDirty = '1' }
+  body.querySelector('#seqBox').onchange = (e) => api.invoke('item-options', d.id, { sequential: e.target.checked })
+  body.querySelectorAll('[data-pri]').forEach((sel) => { sel.onchange = () => api.invoke('file-priority', d.id, Number(sel.dataset.pri), sel.value) })
+  body.querySelectorAll('[data-play]').forEach((b) => {
+    b.onpointerdown = () => api.invoke('torrent-open-file', d.id, Number(b.dataset.play)).then((e) => e && toast(e, 'err'))
+  })
   body.querySelector('[data-f="apply"]').onclick = async () => {
-    const idx = [...body.querySelectorAll('input:checked')].map((x) => Number(x.dataset.idx))
+    const idx = [...body.querySelectorAll('input[data-idx]:checked')].map((x) => Number(x.dataset.idx))
     if (!idx.length) return toast('Select at least one file', 'err')
     await api.invoke('select-files', d.id, idx)
     delete body.dataset.filesDirty
@@ -1127,25 +1135,49 @@ function detailFiles (body, d) {
 
 function detailPeers (body, d) {
   const peers = d.peerList || []
-  body.innerHTML = `<table class="seg-table"><thead><tr><th>Address</th><th>Client</th><th>Type</th><th>Down</th><th>Up</th></tr></thead><tbody>
-    ${peers.map((p) => `<tr><td>${esc(p.address)}</td><td>${esc(p.client)}</td><td>${esc(p.type)}</td><td>${fmtSpeed(p.down)}</td><td>${fmtSpeed(p.up)}</td></tr>`).join('') ||
-    '<tr><td colspan="5" class="muted">No connected peers.</td></tr>'}</tbody></table>`
+  const h = d.health
+  const pct = (x) => Math.round((x || 0) * 100)
+  let head = ''
+  if (h) {
+    const verdict = h.unavailable > 0.02 && h.seeds === 0 ? 'May not finish: some pieces are not available from any connected peer.' : h.seeds === 0 && peers.length === 0 ? 'Looking for peers…' : 'Healthy'
+    head += `<p class="hint" style="margin:0 0 8px"><b>Seeds</b> ${h.seeds} · <b>Peers</b> ${h.peers} · <b>Missing pieces nobody has</b> ${pct(h.unavailable)}% — ${esc(verdict)}</p>`
+  }
+  if (d.pieces && d.pieces.length) {
+    head += `<div class="pmap" role="img" aria-label="Piece map, ${pct(d.pieces.reduce((a, b) => a + b, 0) / d.pieces.length)} percent of pieces downloaded">${d.pieces.map((v) => `<i style="opacity:${(0.12 + v * 0.88).toFixed(2)}"></i>`).join('')}</div>`
+  }
+  if (d.trackers && d.trackers.length) {
+    head += `<details class="trackers"><summary>${d.trackers.length} trackers</summary><ul>${d.trackers.map((t) => `<li class="no-i18n">${esc(t)}</li>`).join('')}</ul></details>`
+  }
+  body.innerHTML = head + `<table class="seg-table"><thead><tr><th>Address</th><th>Client</th><th>Type</th><th>Down</th><th>Up</th><th></th></tr></thead><tbody>
+    ${peers.map((p) => `<tr><td>${esc(p.address)}</td><td>${esc(p.client)}</td><td>${esc(p.type)}</td><td>${fmtSpeed(p.down)}</td><td>${fmtSpeed(p.up)}</td><td><button class="btn small" type="button" data-ban="${esc(p.address)}" title="Disconnect and never connect to this peer again">Ban</button></td></tr>`).join('') ||
+    '<tr><td colspan="6" class="muted">No connected peers.</td></tr>'}</tbody></table>`
+  body.querySelectorAll('[data-ban]').forEach((b) => {
+    b.onpointerdown = () => { api.invoke('ban-peer', d.id, b.dataset.ban); toast('Peer banned', 'ok') }
+  })
 }
 
 function detailOptions (body, d) {
   const kb = d.speedLimit ? Math.round(d.speedLimit / 1024) : 0
+  const upkb = d.uploadLimit ? Math.round(d.uploadLimit / 1024) : 0
   body.innerHTML = `<div class="row">
       <label class="field"><span>Speed limit for this download (KB/s, 0 = none)</span><input type="number" min="0" id="optLimit" value="${kb}"></label>
       ${d.type === 'http' || d.type === 'ftp' ? `<label class="field"><span>Connections</span><input type="number" min="1" max="32" id="optConns" value="${d.connectionsSetting || 8}"></label>` : ''}
-      ${d.type === 'torrent' ? `<label class="field"><span>Stop seeding at ratio (0 = never)</span><input type="number" min="0" step="0.1" id="optRatio" value="${state.settings.torrentRatioLimit}"></label>` : ''}
+      ${d.type === 'torrent' ? `<label class="field"><span>Upload limit for this torrent (KB/s, 0 = none)</span><input type="number" min="0" id="optUp" value="${upkb}"></label>` : ''}
     </div>
+    ${d.type === 'torrent' ? `<div class="row">
+      <label class="field"><span>Stop seeding at ratio (0 = never)</span><input type="number" min="0" step="0.1" id="optRatio" value="${d.ratioLimit ?? state.settings.torrentRatioLimit}"></label>
+      <label class="field"><span>Stop seeding after (hours, 0 = never)</span><input type="number" min="0" step="1" id="optHours" value="${d.seedTimeLimit ?? state.settings.torrentSeedHours ?? 0}"></label>
+    </div>` : ''}
+    <label class="field"><span>Tags (comma separated)</span><input type="text" id="optTags" value="${esc((d.tags || []).join(', '))}" placeholder="movies, linux, work"></label>
     ${d.type !== 'torrent' ? `<label class="field"><span>Download address (use "Refresh" when a link has expired; progress is kept)</span>
       <div class="row"><input type="text" id="optUrl" value="${esc(d.url)}" style="flex:1"><button class="btn" id="optUrlBtn">Refresh link</button></div></label>` : ''}
     <button class="btn primary" id="optSave">Save options</button>`
   body.querySelector('#optSave').onclick = async () => {
-    const patch = { speedLimit: Number($('#optLimit').value || 0) * 1024 }
+    const patch = { speedLimit: Number($('#optLimit').value || 0) * 1024, tags: $('#optTags').value }
     if ($('#optConns')) patch.connections = Number($('#optConns').value)
     if ($('#optRatio')) patch.ratioLimit = Number($('#optRatio').value)
+    if ($('#optHours')) patch.seedTimeLimit = Number($('#optHours').value)
+    if ($('#optUp')) patch.uploadLimit = Number($('#optUp').value || 0) * 1024
     await api.invoke('item-options', d.id, patch)
     toast('Options saved', 'ok')
   }
@@ -1156,6 +1188,83 @@ function detailOptions (body, d) {
       toast(ok ? 'Link updated. Resume the download to continue.' : 'That is not a valid http(s) link', ok ? 'ok' : 'err')
     }
   }
+}
+
+/** Torrent settings extras: network status, VPN adapter list, create-a-torrent. */
+async function setupTorrentPane (pane, s) {
+  const status = $('#tNet', pane)
+  const sel = $('#tVpn', pane)
+  try {
+    const n = await api.invoke('torrent-net')
+    status.textContent = n.started
+      ? `Listening on port ${n.port || 'random'} · ${n.upnp ? 'router port opening (UPnP) is on' : 'UPnP is off, you may need to forward the port yourself'} · ${n.vpnBlocked ? 'paused: VPN is down' : 'network OK'}`
+      : 'The torrent engine starts with your first torrent.'
+    const cur = s.torrentVpnAdapter || ''
+    const names = [...new Set([...n.adapters.map((a) => a.name), ...(cur ? [cur] : [])])]
+    sel.innerHTML = '<option value="">Off</option>' + names.map((x) => `<option value="${esc(x)}"${x === cur ? ' selected' : ''}>${esc(x)}${n.adapters.some((a) => a.name === x) ? '' : ' (not connected)'}</option>`).join('')
+  } catch { status.textContent = '' }
+  sel.onchange = () => { s.torrentVpnAdapter = sel.value }
+  $('#tCreateFile', pane).onclick = () => createTorrentFlow(false, pane)
+  $('#tCreateFolder', pane).onclick = () => createTorrentFlow(true, pane)
+}
+
+async function createTorrentFlow (folder, pane) {
+  const r = await api.invoke('create-torrent', {
+    folder,
+    trackers: $('#tNewTrackers', pane).value,
+    isPrivate: $('#tNewPrivate', pane).checked,
+    seed: $('#tNewSeed', pane).checked
+  }).catch((e) => ({ error: e.message }))
+  if (r?.error) return toast('Could not create the torrent: ' + r.error, 'err')
+  if (r?.file) toast(r.seeding ? 'Torrent created and now seeding' : 'Torrent created', 'ok')
+}
+
+function setupRssPane (pane, s) {
+  s.rssFeeds = (s.rssFeeds || []).map((f) => ({ ...f }))
+  const body = $('#rssBody', pane)
+  const draw = () => {
+    body.innerHTML = s.rssFeeds.map((f, n) => `<div class="rss-feed" data-n="${n}">
+      <div class="row"><label class="check" style="margin:0"><input type="checkbox" data-f="enabled" ${f.enabled !== false ? 'checked' : ''}> On</label>
+        <input type="text" data-f="name" placeholder="Name" value="${esc(f.name || '')}" style="width:140px">
+        <input type="text" data-f="url" placeholder="Feed address (https://…)" value="${esc(f.url || '')}" style="flex:1">
+        <button class="btn small" data-check="${n}" type="button">Check now</button>
+        <button class="btn small" data-del="${n}" type="button" aria-label="Remove feed">Remove</button></div>
+      <div class="row"><input type="text" data-f="include" placeholder="Only titles with… (words or /regex/, comma separated)" value="${esc(f.include || '')}" style="flex:1">
+        <input type="text" data-f="exclude" placeholder="Skip titles with…" value="${esc(f.exclude || '')}" style="flex:1"></div>
+      <div class="row"><input type="text" data-f="dir" placeholder="Folder (empty = default)" value="${esc(f.dir || '')}" style="flex:1">
+        <label class="check" style="margin:0"><input type="checkbox" data-f="grabExisting" ${f.grabExisting ? 'checked' : ''}> Also get items already in the feed</label></div>
+      <small class="muted">${f.error ? esc('Last check failed: ' + f.error) : f.checkedAt ? `Checked ${new Date(f.checkedAt).toLocaleString()}${f.lastAdded ? ` · added ${f.lastAdded}` : ''}` : 'Not checked yet'}</small>
+    </div>`).join('') || '<p class="muted">No feeds yet. Add a podcast, a release feed or a torrent site feed and OSDM will download new matching items by itself.</p>'
+    body.querySelectorAll('[data-f]').forEach((inp) => {
+      inp.onchange = () => {
+        const f = s.rssFeeds[Number(inp.closest('.rss-feed').dataset.n)]
+        const key = inp.dataset.f
+        f[key] = inp.type === 'checkbox' ? inp.checked : inp.value.trim()
+        if (key === 'url') { f.seen = undefined; f.checkedAt = 0 }
+      }
+    })
+    body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { s.rssFeeds.splice(Number(b.dataset.del), 1); draw() } })
+    body.querySelectorAll('[data-check]').forEach((b) => {
+      b.onclick = async () => {
+        const f = s.rssFeeds[Number(b.dataset.check)]
+        if (!f.url) return toast('Enter the feed address first', 'err')
+        // Save first so the main process knows this feed, then check it.
+        state.settings = await api.invoke('settings', { rssFeeds: s.rssFeeds })
+        const rep = await api.invoke('rss-check', f.id)
+        const r = rep?.[0]
+        toast(!r ? 'Nothing checked' : r.error ? 'Feed error: ' + r.error : `${r.items} items in the feed, ${r.added} added`, r?.error ? 'err' : 'ok')
+        s.rssFeeds = (state.settings.rssFeeds || []).map((x) => ({ ...x }))
+        draw()
+      }
+    })
+  }
+  $('#rssAdd', pane).onclick = () => {
+    s.rssFeeds.push({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', url: '', include: '', exclude: '', dir: '', enabled: true })
+    draw()
+    body.querySelector('.rss-feed:last-child [data-f="url"]')?.focus()
+  }
+  s._rssTouched = true
+  draw()
 }
 
 // ---------------- context menu ----------------
@@ -1849,13 +1958,37 @@ function openSettings (tab = 'general') {
         <label class="field"><span>Upload limit (KB/s, 0 = none)</span><input type="number" min="0" data-k="torrentUploadLimit" data-kb></label>
         <label class="field"><span>Stop seeding at ratio (0 = never)</span><input type="number" min="0" step="0.1" data-k="torrentRatioLimit"></label>
       </div>
+      <div class="row">
+        <label class="field"><span>Stop seeding after (hours, 0 = never)</span><input type="number" min="0" data-k="torrentSeedHours"></label>
+        <label class="field"><span>Seed at most this many torrents at once (0 = no limit)</span><input type="number" min="0" data-k="torrentMaxSeeding"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>Encryption</span><select data-k="torrentEncryption"><option value="off">Off</option><option value="prefer">Prefer encrypted</option><option value="require">Require encrypted</option></select></label>
+        <label class="field"><span>Only use this network adapter (VPN kill switch)</span><select id="tVpn"><option value="">Off</option></select></label>
+      </div>
+      <p class="hint" id="tNet"></p>
+      <label class="field"><span>Block list (address of a list of IPs to refuse, a web link or a file path; takes effect after restart)</span><input type="text" data-k="torrentBlocklist"></label>
+      <label class="field"><span>Your own trackers (one per line, added to every torrent)</span><textarea data-k="torrentTrackers" rows="3" style="width:100%"></textarea></label>
+      <label class="field"><span>Run this command when a torrent finishes (the path is in %OSDM_PATH%; empty = none)</span><input type="text" data-k="torrentScript" placeholder='e.g. explorer /select,"%OSDM_PATH%"'></label>
       <label class="check"><input type="checkbox" data-k="torrentSeed"> Seed after downloading</label>
+      <label class="check"><input type="checkbox" data-k="torrentPex"> Exchange peers with other clients (PEX)</label>
+      <label class="check"><input type="checkbox" data-k="torrentLsd"> Find peers on my local network</label>
       <label class="check"><input type="checkbox" data-k="torrentAskFiles"> Let me choose files before a torrent starts</label>
       <label class="check"><input type="checkbox" data-k="torrentDht"> Find peers with DHT</label>
       <label class="check"><input type="checkbox" data-k="torrentUtp"> Use µTP connections</label>
       <label class="check"><input type="checkbox" data-k="torrentUpnp"> Open the port on my router (UPnP / NAT-PMP)</label>
       <label class="check"><input type="checkbox" data-k="torrentExtraTrackers"> Add popular public trackers</label>
-      <p class="hint">Port, DHT, µTP and UPnP changes take effect after restarting the app.</p>`,
+      <p class="hint">Port, DHT, µTP, UPnP, encryption and PEX changes take effect after restarting the app. With a VPN adapter chosen, all torrents pause when that adapter disappears and resume when it returns.</p>
+      <h4>Make a torrent</h4>
+      <label class="field"><span>Trackers (optional, one per line)</span><textarea id="tNewTrackers" rows="2" style="width:100%"></textarea></label>
+      <label class="check"><input type="checkbox" id="tNewPrivate"> Private torrent (no DHT or peer exchange)</label>
+      <label class="check"><input type="checkbox" id="tNewSeed" checked> Start seeding it right away</label>
+      <div class="row"><button class="btn" id="tCreateFile" type="button">From a file…</button><button class="btn" id="tCreateFolder" type="button">From a folder…</button></div>`,
+    rss: `<h4>RSS auto-download</h4>
+      <p class="hint">OSDM checks each feed and adds new items that match your words. Feeds can carry magnet links, .torrent files or direct downloads. Items already in a feed are skipped the first time unless you tick the box.</p>
+      <label class="field" style="max-width:260px"><span>Check every (minutes)</span><input type="number" min="5" data-k="rssIntervalMin"></label>
+      <div id="rssBody"></div>
+      <button class="btn" id="rssAdd" type="button">Add a feed</button>`,
     media: `<h4>Video and audio sites</h4>
       <p class="hint">Video downloads use <b>yt-dlp</b> for YouTube and over a thousand other sites. With <b>ffmpeg</b> installed it can merge the best video and audio and convert to MP3.</p>
       <div class="probe" id="mStatus">Checking…</div>
@@ -1896,7 +2029,7 @@ function openSettings (tab = 'general') {
       <label class="check"><input type="checkbox" data-k="autoDownloadUpdates"> Download updates in the background and install them when the app restarts</label>
       <div class="row" style="margin-top:10px"><button class="btn" id="abLog">Open log file</button><button class="btn" id="abData">Open data folder</button><button class="btn" id="abExport">Export links…</button><button class="btn" id="abImport">Import links…</button></div>`
   }
-  const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', security: 'Safety', sites: 'Site rules', torrents: 'BitTorrent', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
+  const names = { general: 'General', downloads: 'Downloads', connection: 'Connection', security: 'Safety', sites: 'Site rules', torrents: 'BitTorrent', rss: 'RSS feeds', media: 'Video sites', browser: 'Browser', scheduler: 'Scheduler', about: 'About' }
   const { el, close } = openModal(`
     <header><h3>Settings</h3><button class="icon-btn" data-close><i data-icon="x"></i></button></header>
     <div class="body"><div class="settings">
@@ -1936,6 +2069,8 @@ function openSettings (tab = 'general') {
     }
     if (name === 'media') setupMediaPane(pane)
     if (name === 'sites') setupRulesPane(pane, s)
+    if (name === 'torrents') setupTorrentPane(pane, s)
+    if (name === 'rss') setupRssPane(pane, s)
     if (name === 'browser') {
       $('#bFolder', pane).onclick = () => api.invoke('show-extension-folder')
       $('#bStatus', pane).textContent = state.integrationOk ? `listening on 127.0.0.1:${state.settings.browserPort}` : 'not running (port busy or turned off)'
@@ -1954,7 +2089,9 @@ function openSettings (tab = 'general') {
   $$('[data-pane]', el).forEach((b) => { b.onclick = () => show(b.dataset.pane) })
   show(tab)
   $('#setSave', el).onclick = async () => {
-    const { windowBounds, ...patch } = s
+    const { windowBounds, _rssTouched, ...patch } = s
+    if (!_rssTouched) delete patch.rssFeeds
+    else patch.rssFeeds = (s.rssFeeds || []).filter((f) => f.url && f.url.trim()).map((f) => ({ ...f, url: f.url.trim(), seen: (state.settings.rssFeeds || []).find((x) => x.id === f.id)?.seen ?? f.seen }))
     patch.siteRules = (s.siteRules || []).filter((r) => r.host && r.host.trim()).map((r) => ({ ...r, host: r.host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') }))
     state.settings = await api.invoke('settings', patch)
     applyTheme(systemDark)

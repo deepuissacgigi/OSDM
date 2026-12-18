@@ -15,6 +15,14 @@ const EXTRA_TRACKERS = [
   'wss://tracker.openwebtorrent.com'
 ]
 
+const PRIORITY = { high: 2, normal: 0, low: -1 }
+const SEQ_WINDOW = 24 // pieces kept "critical" ahead of the playback point
+
+/** Extra tracker URLs the user typed in Settings (one per line or space separated). */
+export function customTrackers (text) {
+  return String(text || '').split(/[\s,]+/).filter((t) => /^(udp|https?|wss?):\/\/\S+$/i.test(t))
+}
+
 /** Owns the single shared WebTorrent client. Created lazily. */
 export class TorrentClient {
   constructor ({ settings, log }) {
@@ -34,8 +42,11 @@ export class TorrentClient {
         natPmp: s.torrentUpnp !== false,
         dht: s.torrentDht !== false,
         utp: s.torrentUtp !== false,
-        lsd: true,
-        utPex: true
+        lsd: s.torrentLsd !== false,
+        utPex: s.torrentPex !== false,
+        // 0 = plain only, 1 = prefer encrypted, 2 = require encrypted
+        secure: { off: 0, prefer: 1, require: 2 }[s.torrentEncryption || 'prefer'] ?? 1,
+        ...(s.torrentBlocklist ? { blocklist: s.torrentBlocklist } : {})
       })
       this._client.on('error', (err) => this.log?.('[torrent] client error: ' + err.message))
       this.applyLimits()
@@ -98,6 +109,7 @@ export class TorrentDownload extends EventEmitter {
     this.torrent = null
     this.stopped = false
     this.finished = false
+    this.banned = new Set(item.bannedPeers || [])
   }
 
   get settings () { return this.ctx.settings }
@@ -119,6 +131,129 @@ export class TorrentDownload extends EventEmitter {
       up: Math.round(w.uploadSpeed()),
       choked: !!w.peerChoking
     }))
+  }
+
+  /** Fraction of pieces we have, in `buckets` slices of the whole torrent. */
+  pieceMap (buckets = 96) {
+    const t = this.torrent
+    if (!t?.bitfield || !t.pieces?.length) return []
+    const n = t.pieces.length
+    const b = Math.min(buckets, n)
+    const out = []
+    for (let k = 0; k < b; k++) {
+      const from = Math.floor((k * n) / b)
+      const to = Math.floor(((k + 1) * n) / b)
+      let have = 0
+      for (let p = from; p < to; p++) if (t.bitfield.get(p)) have++
+      out.push(to > from ? have / (to - from) : 0)
+    }
+    return out
+  }
+
+  /** Seeds, peers and how much of the missing data nobody connected has. */
+  health () {
+    const t = this.torrent
+    if (!t || !t.wires) return null
+    const wires = t.wires
+    const seeds = wires.filter((w) => w.isSeeder).length
+    let missing = 0
+    let sampled = 0
+    if (t.pieces?.length && t.bitfield) {
+      const step = Math.max(1, Math.ceil(t.pieces.length / 400))
+      for (let p = 0; p < t.pieces.length; p += step) {
+        if (t.bitfield.get(p)) continue
+        sampled++
+        if (!wires.some((w) => w.peerPieces?.get(p))) missing++
+      }
+    }
+    return { seeds, peers: wires.length, unavailable: sampled ? missing / sampled : 0 }
+  }
+
+  trackers () {
+    const t = this.torrent
+    return t ? [...new Set((t.announce || []).map(String))] : []
+  }
+
+  /** Stop talking to a peer for good (until the app is restarted). */
+  banPeer (address) {
+    const i = String(address).lastIndexOf(':')
+    const ip = i > 0 ? String(address).slice(0, i).replace(/^\[|\]$/g, '') : String(address)
+    this.banned.add(ip)
+    this.item.bannedPeers = [...this.banned]
+    const t = this.torrent
+    if (!t) return
+    try { t.removePeer(address) } catch { /* not a known peer */ }
+    for (const w of t.wires || []) if (w.remoteAddress === ip) w.destroy()
+  }
+
+  /** 'high' | 'normal' | 'low' for one file; takes effect immediately. */
+  setFilePriority (index, priority) {
+    const entry = this.item.files?.[index]
+    if (!entry || !(priority in PRIORITY)) return
+    entry.priority = priority
+    const f = this.torrent?.ready ? this.torrent.files[index] : null
+    if (f && entry.selected) { f.deselect(); f.select(PRIORITY[priority]) }
+  }
+
+  /**
+   * Per-torrent limits (approximate): upload by choking peers while we are over the cap,
+   * download by pausing new piece requests while we are over it.
+   */
+  enforceLimits () {
+    const t = this.torrent
+    if (!t?.ready || this.finished === undefined) return
+    const up = this.item.uploadLimit || 0
+    if (up > 0) {
+      const over = t.uploadSpeed > up
+      for (const w of t.wires || []) {
+        if (over && !w.amChoking) w.choke()
+        else if (!over && w.amChoking && w.peerInterested) w.unchoke()
+      }
+    }
+    const down = this.item.speedLimit || 0
+    if (down > 0 && !this.finished) {
+      const over = t.downloadSpeed > down
+      if (over !== !!this._downThrottled) {
+        this._downThrottled = over
+        t.files.forEach((f, i) => {
+          const e = this.item.files?.[i]
+          if (!e?.selected) return
+          if (over) f.deselect()
+          else f.select(PRIORITY[e.priority] ?? 0)
+        })
+      }
+    } else if (this._downThrottled) {
+      this._downThrottled = false
+      this.applySelectionQuiet()
+    }
+  }
+
+  applySelectionQuiet () {
+    const t = this.torrent
+    if (!t?.ready) return
+    t.files.forEach((f, i) => { const e = this.item.files?.[i]; if (e?.selected) f.select(PRIORITY[e.priority] ?? 0); else f.deselect() })
+  }
+
+  /** Download pieces in order so the file can be played while it downloads. */
+  setSequential (on) {
+    this.item.sequential = !!on
+    if (on) this.pushSequential()
+  }
+
+  pushSequential () {
+    const t = this.torrent
+    if (!t?.ready || !t.bitfield || !this.item.files) return
+    for (let i = 0; i < t.files.length; i++) {
+      if (!this.item.files[i]?.selected) continue
+      const f = t.files[i]
+      if (f.done) continue
+      const start = f._startPiece
+      const end = f._endPiece
+      let p = start
+      while (p <= end && t.bitfield.get(p)) p++
+      if (p <= end) t.critical(p, Math.min(end, p + SEQ_WINDOW))
+      return
+    }
   }
 
   async resolveSource () {
@@ -163,7 +298,7 @@ export class TorrentDownload extends EventEmitter {
       const dir = item.dir || this.ctx.resolveDir(item, (item.filename || 'torrent') + '.torrent')
       item.dir = dir
       await fs.promises.mkdir(dir, { recursive: true })
-      const extra = this.settings.torrentExtraTrackers === false ? [] : EXTRA_TRACKERS
+      const extra = [...(this.settings.torrentExtraTrackers === false ? [] : EXTRA_TRACKERS), ...customTrackers(this.settings.torrentTrackers)]
       const t = client.add(source, {
         path: dir,
         deselect: true,
@@ -171,6 +306,7 @@ export class TorrentDownload extends EventEmitter {
         maxWebConns: 8
       })
       this.torrent = t
+      t.on('wire', (w) => { if (this.banned.has(w.remoteAddress)) w.destroy() })
       t.on('error', (err) => this.fail(err))
       t.on('warning', (err) => this.ctx.log?.(`[${item.id}] torrent warning: ${err.message || err}`))
       t.on('infoHash', () => { item.infoHash = t.infoHash })
@@ -248,7 +384,7 @@ export class TorrentDownload extends EventEmitter {
     const item = this.item
     ensureSpace(item.dir, item.size - (item.downloaded || 0)).catch((err) => this.fail(err))
     t.files.forEach((f, i) => {
-      if (item.files[i]?.selected) f.select()
+      if (item.files[i]?.selected) f.select(PRIORITY[item.files[i].priority] ?? 0)
       else f.deselect()
     })
     item.status = this.isComplete() ? (this.shouldSeed() ? 'seeding' : 'completed') : 'downloading'
@@ -269,7 +405,10 @@ export class TorrentDownload extends EventEmitter {
     if (this.item.seed === false) return false
     if (s.torrentSeed === false) return false
     const limit = this.item.ratioLimit ?? s.torrentRatioLimit ?? 1
-    return !(limit > 0 && this.ratio() >= limit)
+    if (limit > 0 && this.ratio() >= limit) return false
+    const hours = this.item.seedTimeLimit ?? s.torrentSeedHours ?? 0
+    if (hours > 0 && this.item.seedingSince && Date.now() - this.item.seedingSince >= hours * 3600000) return false
+    return true
   }
 
   ratio () {
@@ -292,6 +431,8 @@ export class TorrentDownload extends EventEmitter {
     item.downloaded = downloaded
     item.uploaded = (item.uploadedBase || 0) + t.uploaded
     item.peers = t.numPeers
+    this.enforceLimits()
+    if (item.sequential && !this.finished && !this._downThrottled) this.pushSequential()
     if (item.status === 'seeding' && !this.shouldSeed()) this.stopSeeding()
     else this.checkComplete()
   }
@@ -305,6 +446,7 @@ export class TorrentDownload extends EventEmitter {
     item.completedAt = Date.now()
     if (this.shouldSeed()) {
       item.status = 'seeding'
+      item.seedingSince = item.seedingSince || Date.now()
     } else {
       item.status = 'completed'
       this.release()

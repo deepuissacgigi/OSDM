@@ -486,3 +486,12 @@ body.side-collapsed .side-toggle { margin-left: 10px; }
   #altSpeedLabel { display: none; }
   .list tbody tr.sel .row-actions { display: none; }
 }
+
+/* Torrent details */
+.pmap { display: flex; flex-wrap: wrap; gap: 1px; margin: 0 0 10px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; }
+.pmap i { display: block; width: 9px; height: 9px; background: var(--accent, #3b82f6); border-radius: 1px; }
+.trackers { margin: 0 0 10px; font-size: 12px; }
+.trackers ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.files-list select { width: 84px; }
+.rss-feed { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: grid; gap: 6px; }
+.rss-feed .row { display: flex; gap: 8px; align-items: center; }

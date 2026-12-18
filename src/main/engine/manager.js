@@ -67,6 +67,17 @@ export function defaultSettings (downloadDir) {
     miniBounds: null,
     trayClick: 'popup',
     trayAnimation: true,
+    torrentSeedHours: 0,
+    torrentMaxSeeding: 0,
+    torrentEncryption: 'prefer',
+    torrentBlocklist: '',
+    torrentTrackers: '',
+    torrentLsd: true,
+    torrentPex: true,
+    torrentVpnAdapter: '',
+    torrentScript: '',
+    rssFeeds: [],
+    rssIntervalMin: 30,
     accentColor: 'system',
     welcomeDone: false,
     autoRetryMinutes: 2,
@@ -615,6 +626,13 @@ export class DownloadManager extends EventEmitter {
     }
     if ('checksum' in patch) item.checksum = patch.checksum
     if ('ratioLimit' in patch) item.ratioLimit = Number(patch.ratioLimit)
+    if ('uploadLimit' in patch) item.uploadLimit = Math.max(0, Number(patch.uploadLimit) || 0)
+    if ('seedTimeLimit' in patch) item.seedTimeLimit = patch.seedTimeLimit == null ? undefined : Math.max(0, Number(patch.seedTimeLimit) || 0)
+    if ('sequential' in patch) {
+      item.sequential = !!patch.sequential
+      this.tasks.get(id)?.setSequential?.(item.sequential)
+    }
+    if ('tags' in patch) item.tags = [...new Set((Array.isArray(patch.tags) ? patch.tags : String(patch.tags || '').split(',')).map((t) => String(t).trim().slice(0, 30)).filter(Boolean))].slice(0, 12)
     this.markDirty()
     this.emitState(true)
   }
@@ -835,8 +853,31 @@ export class DownloadManager extends EventEmitter {
 
   // ---------- state ----------
 
+  /** Keep at most torrentMaxSeeding torrents seeding; the longest-running stop first. */
+  enforceSeedQueue () {
+    const max = Number(this.settings.torrentMaxSeeding) || 0
+    if (!max) return
+    const seeding = [...this.tasks.values()].filter((t) => t.item.status === 'seeding' && t.stopSeeding).sort((a, b) => (a.item.seedingSince || 0) - (b.item.seedingSince || 0))
+    for (let i = 0; i < seeding.length - max; i++) seeding[i].stopSeeding()
+  }
+
+  setFilePriority (id, index, priority) {
+    const task = this.tasks.get(id)
+    const item = this.get(id)
+    if (!item || item.type !== 'torrent') return
+    if (task?.setFilePriority) task.setFilePriority(index, priority)
+    else if (item.files?.[index] && ['high', 'normal', 'low'].includes(priority)) item.files[index].priority = priority
+    this.markDirty()
+  }
+
+  banPeer (id, address) {
+    this.tasks.get(id)?.banPeer?.(address)
+    this.markDirty()
+  }
+
   tick () {
     for (const task of this.tasks.values()) task.tick?.()
+    this.enforceSeedQueue()
     this.countTraffic()
     this.emitState(false)
   }
@@ -909,7 +950,16 @@ export class DownloadManager extends EventEmitter {
       d.ratio = item.size > 0 ? (item.uploaded || 0) / item.size : 0
       d.magnet = item.magnet
       d.selectionDone = !!item.selectionDone
+      d.pieces = task?.pieceMap ? task.pieceMap() : []
+      d.health = task?.health ? task.health() : null
+      d.trackers = task?.trackers ? task.trackers() : []
+      d.seedTimeLimit = item.seedTimeLimit
+      d.ratioLimit = item.ratioLimit
+      d.uploadLimit = item.uploadLimit || 0
+      d.seedingSince = item.seedingSince || null
     }
+    d.sequential = !!item.sequential
+    d.tags = item.tags || []
     if (item.type === 'media') d.media = item.media
     return d
   }

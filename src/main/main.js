@@ -20,6 +20,8 @@ import { classifyLinks, fetchPageLinks, cookieHeaderFor } from './grabber.js'
 import { httpRequest } from './engine/http-client.js'
 import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES, freeSpace } from './engine/util.js'
 import { isFtpUrl } from './engine/ftp-download.js'
+import { RssWatcher } from './rss.js'
+import { VpnGuard, listAdapters, makeTorrent } from './torrent-tools.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..', '..')
@@ -317,6 +319,30 @@ function notify (title, body, onClick) {
   n.show()
 }
 
+const rssWatcher = new RssWatcher({
+  manager,
+  log: (m) => log(m),
+  onAdded: (feed, it) => activity.add('added', { id: '', filename: it.title, url: it.link }, 'from feed ' + (feed.name || feed.url))
+})
+const vpnGuard = new VpnGuard({
+  manager,
+  log: (m) => log(m),
+  onChange: (blocked, n) => {
+    if (Notification.isSupported()) new Notification({ title: 'Open Source Download Manager', body: blocked ? `VPN disconnected: paused ${n} torrent(s)` : `VPN is back: resumed ${n} torrent(s)` }).show()
+  }
+})
+
+/** Optional user command run when a torrent finishes (setting "torrentScript"). */
+function runAfterTorrent (item) {
+  const cmd = String(manager.settings.torrentScript || '').trim()
+  if (!cmd || item.type !== 'torrent' || !item.path) return
+  execFile(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmd], {
+    windowsHide: true,
+    timeout: 5 * 60 * 1000,
+    env: { ...process.env, OSDM_PATH: item.path, OSDM_NAME: item.filename || '', OSDM_HASH: item.infoHash || '', OSDM_SIZE: String(item.size || 0) }
+  }, (err) => { if (err) log('torrent script failed: ' + err.message) })
+}
+
 const activity = new ActivityLog(path.join(dataDir, 'activity.json'))
 activity.load()
 activity.onEntry((e) => send('activity', e))
@@ -325,6 +351,7 @@ manager.on('activity', (kind, item, text) => activity.add(kind, item, text))
 manager.on('item-done', async (item) => {
   if (item._notifiedDone) return
   item._notifiedDone = true
+  runAfterTorrent(item)
   activity.add('done', item, item.size > 0 ? fmtSpeed(item.size).replace('/s', '') : '')
   getCompanions().updateJumpList()
   const target = item.path && fs.existsSync(item.path) ? item.path : null
@@ -663,6 +690,41 @@ function registerIpc () {
   h('details', (id) => manager.details(id))
   h('select-files', (id, indexes) => manager.selectFiles(id, indexes))
   h('item-options', (id, patch) => manager.setItemOptions(id, patch))
+  h('torrent-open-file', async (id, index) => {
+    const item = manager.get(id)
+    const f = item?.files?.[index]
+    if (!item || item.type !== 'torrent' || !f || !item.path) return 'Not found'
+    const target = item.files.length === 1 ? item.path : path.join(item.path, f.path)
+    if (!fs.existsSync(target)) return 'The file has not been written yet'
+    return (await shell.openPath(target)) || null
+  })
+  h('file-priority', (id, index, priority) => manager.setFilePriority(id, index, priority))
+  h('ban-peer', (id, address) => manager.banPeer(id, address))
+  h('torrent-net', () => ({
+    started: manager.torrentClient.started,
+    port: manager.torrentClient._client?.torrentPort || manager.settings.torrentPort || 0,
+    upnp: manager.settings.torrentUpnp !== false,
+    adapters: listAdapters(),
+    vpnBlocked: vpnGuard.blocked,
+    uploadSpeed: manager.torrentClient.uploadSpeed
+  }))
+  h('rss-check', async (id) => rssWatcher.check(id || null))
+  h('create-torrent', async (opts) => {
+    const pick = await dialog.showOpenDialog(win, { properties: [opts?.folder ? 'openDirectory' : 'openFile'], title: opts?.folder ? 'Choose the folder to share' : 'Choose the file to share' })
+    if (pick.canceled || !pick.filePaths[0]) return { canceled: true }
+    const source = pick.filePaths[0]
+    const trackers = String(opts?.trackers || '').split(/[\s,]+/).filter((t) => /^(udp|https?|wss?):\/\//i.test(t))
+    const buf = await makeTorrent(source, { trackers, isPrivate: !!opts?.isPrivate, comment: opts?.comment || '' })
+    const save = await dialog.showSaveDialog(win, { defaultPath: path.join(path.dirname(source), path.basename(source) + '.torrent'), filters: [{ name: 'Torrent', extensions: ['torrent'] }] })
+    if (save.canceled || !save.filePath) return { canceled: true }
+    await fs.promises.writeFile(save.filePath, buf)
+    let added = false
+    if (opts?.seed) {
+      const r = manager.add({ torrentPath: save.filePath, dir: path.dirname(source), start: 'now', autoSelectFiles: true })
+      added = r.added.length > 0
+    }
+    return { file: save.filePath, seeding: added }
+  })
   h('relocate', (ids, dir) => manager.relocate(ids, dir))
   h('move-to', (ids, targetId, after) => manager.moveTo(ids, targetId, after))
   h('rename', (id, name) => manager.rename(id, name))
@@ -829,6 +891,8 @@ app.whenReady().then(async () => {
     if (!ok) log('browser integration port is busy')
   }
 
+  rssWatcher.start()
+  vpnGuard.start()
   try { lastClipboard = clipboard.readText().trim() } catch {}
   setInterval(pollClipboard, 1200)
   setTimeout(maybeUpdateYtdlp, 90 * 1000)
