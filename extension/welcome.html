@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Open Source Download Manager</title>
+  <style>
+    body { font: 15px/1.55 "Segoe UI", system-ui, sans-serif; max-width: 560px; margin: 56px auto; padding: 0 20px; color: #1d2129; background: #fff; }
+    @media (prefers-color-scheme: dark) { body { color: #e6e8ee; background: #1b1e25; } }
+    img { width: 56px; }
+    h1 { font-size: 24px; margin: 12px 0 4px; }
+    p { margin: 10px 0; }
+    button { margin-top: 12px; height: 38px; padding: 0 18px; border-radius: 8px; border: 0; background: #2f6bff; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { background: #16a34a; cursor: default; }
+    #done { color: #16a34a; min-height: 24px; }
+  </style>
+</head>
+<body>
+  <img src="icons/icon128.png" alt="">
+  <h1 data-i18n="welTitle"></h1>
+  <p data-i18n="welLead"></p>
+  <p data-i18n="welStep1"></p>
+  <p data-i18n="welStep2"></p>
+  <button id="grant" data-i18n="welGrant"></button>
+  <p id="done" role="status"></p>
+  <p data-i18n="hintAlt"></p>
+  <p data-i18n="hintKeys"></p>
+  <script src="welcome.js"></script>
+</body>
+</html>

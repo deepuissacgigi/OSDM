@@ -1,0 +1,314 @@
+{
+  "extName": {
+    "message": "Open Source Download Manager"
+  },
+  "extDescription": {
+    "message": "ब्राउज़र से डाउनलोड, वीडियो और लिंक को Windows के लिए Open Source Download Manager (OSDM) में भेजें।"
+  },
+  "cmdSendVideo": {
+    "message": "इस पेज का वीडियो डाउनलोड करें"
+  },
+  "cmdPickLinks": {
+    "message": "इस पेज से डाउनलोड करने के लिंक चुनें"
+  },
+  "menuRoot": {
+    "message": "Open Source DM"
+  },
+  "menuLink": {
+    "message": "लिंक डाउनलोड करें"
+  },
+  "menuLinkAsk": {
+    "message": "विकल्पों के साथ लिंक जोड़ें…"
+  },
+  "menuMedia": {
+    "message": "यह मीडिया डाउनलोड करें"
+  },
+  "menuVideo": {
+    "message": "इस पेज का वीडियो डाउनलोड करें"
+  },
+  "menuAll": {
+    "message": "इस पेज से लिंक चुनें…"
+  },
+  "menuSelection": {
+    "message": "चुने हुए लिंक डाउनलोड करें…"
+  },
+  "errNotRunning": {
+    "message": "Open Source Download Manager चालू नहीं है। इसे शुरू करके फिर कोशिश करें।"
+  },
+  "errQueued": {
+    "message": "ऐप चालू नहीं है। सहेज लिया गया, ऐप शुरू होने पर भेजा जाएगा।"
+  },
+  "errNoLinks": {
+    "message": "इस पेज पर कोई लिंक नहीं मिला।"
+  },
+  "errHandover": {
+    "message": "डाउनलोड सौंपा नहीं जा सका: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPair": {
+    "message": "ऐप ने इस ब्राउज़र को मंज़ूरी नहीं दी। फिर कोशिश करें और ऐप में अनुमति दें चुनें।"
+  },
+  "sentQueued": {
+    "message": "सहेजे गए $P1$ डाउनलोड ऐप को भेजे गए।",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabPage": {
+    "message": "यह पेज"
+  },
+  "tabDownloads": {
+    "message": "डाउनलोड"
+  },
+  "tabSettings": {
+    "message": "सेटिंग"
+  },
+  "statusConnected": {
+    "message": "जुड़ा हुआ · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusOffline": {
+    "message": "ऐप चालू नहीं है"
+  },
+  "statusUnpaired": {
+    "message": "अभी मंज़ूर नहीं"
+  },
+  "startApp": {
+    "message": "ऐप शुरू करें"
+  },
+  "approve": {
+    "message": "ऐप में मंज़ूर करें"
+  },
+  "queuedNote": {
+    "message": "$P1$ सहेजे गए, ऐप शुरू होने पर भेजे जाएँगे",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accessText": {
+    "message": "सभी सुविधाएँ चालू करें: इससे एक्सटेंशन सभी वेबसाइटों पर डाउनलोड और वीडियो पकड़ सकेगा। तब तक ब्राउज़र खुद फ़ाइलें डाउनलोड करेगा।"
+  },
+  "accessBtn": {
+    "message": "चालू करें"
+  },
+  "videosOnPage": {
+    "message": "इस पेज के वीडियो"
+  },
+  "noVideos": {
+    "message": "अभी कोई वीडियो नहीं मिला। वीडियो चलाएँ, फिर इसे दोबारा खोलें।"
+  },
+  "supportedSite": {
+    "message": "यह समर्थित वीडियो साइट है: सबसे अच्छी क्वालिटी के लिए नीचे का बटन इस्तेमाल करें।"
+  },
+  "download": {
+    "message": "डाउनलोड"
+  },
+  "sentOk": {
+    "message": "ऐप को भेज दिया गया"
+  },
+  "sendPage": {
+    "message": "इस पेज का वीडियो डाउनलोड करें"
+  },
+  "pickLinks": {
+    "message": "इस पेज से डाउनलोड करने के लिंक चुनें…"
+  },
+  "pickVideos": {
+    "message": "इस पेज से वीडियो चुनें…"
+  },
+  "linksSent": {
+    "message": "$P1$ लिंक भेजे गए। ऐप में चुनें कि क्या डाउनलोड करना है।",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoOptions": {
+    "message": "वीडियो विकल्प"
+  },
+  "quality": {
+    "message": "क्वालिटी"
+  },
+  "qBest": {
+    "message": "सबसे अच्छी उपलब्ध"
+  },
+  "q2160": {
+    "message": "4K (2160p)"
+  },
+  "q1080": {
+    "message": "1080p"
+  },
+  "q720": {
+    "message": "720p"
+  },
+  "q480": {
+    "message": "480p"
+  },
+  "qAudio": {
+    "message": "सिर्फ़ ऑडियो (MP3)"
+  },
+  "optSubs": {
+    "message": "उपशीर्षक"
+  },
+  "optThumb": {
+    "message": "थंबनेल"
+  },
+  "optPlaylist": {
+    "message": "पूरी प्लेलिस्ट"
+  },
+  "checkQuality": {
+    "message": "उपलब्ध क्वालिटी जाँचें"
+  },
+  "checking": {
+    "message": "जाँच रहे हैं…"
+  },
+  "qualitiesFound": {
+    "message": "$P1$ · $P2$p तक",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "chooseQuality": {
+    "message": "क्वालिटी चुनें"
+  },
+  "streamHls": {
+    "message": "HLS स्ट्रीम"
+  },
+  "streamDash": {
+    "message": "DASH स्ट्रीम"
+  },
+  "noDownloads": {
+    "message": "कुछ भी डाउनलोड नहीं हो रहा।"
+  },
+  "pauseAll": {
+    "message": "सब रोकें"
+  },
+  "resumeAll": {
+    "message": "सब फिर शुरू करें"
+  },
+  "pause": {
+    "message": "रोकें"
+  },
+  "resume": {
+    "message": "फिर शुरू करें"
+  },
+  "openFolder": {
+    "message": "फ़ोल्डर में दिखाएँ"
+  },
+  "stDownloading": {
+    "message": "डाउनलोड हो रहा है"
+  },
+  "stQueued": {
+    "message": "कतार में"
+  },
+  "stPaused": {
+    "message": "रुका हुआ"
+  },
+  "stSeeding": {
+    "message": "सीडिंग"
+  },
+  "stError": {
+    "message": "विफल"
+  },
+  "stCompleted": {
+    "message": "पूरा"
+  },
+  "setSendTo": {
+    "message": "ब्राउज़र के डाउनलोड ऐप को भेजें"
+  },
+  "setVideoBtn": {
+    "message": "वीडियो पर डाउनलोड बटन दिखाएँ"
+  },
+  "setMagnet": {
+    "message": "मैग्नेट और .torrent लिंक के लिए सहेजने की जगह पूछें"
+  },
+  "setDirect": {
+    "message": "बिना पूछे जोड़ें (ऐप का डायलॉग छोड़ें)"
+  },
+  "setMin": {
+    "message": "इससे छोटी फ़ाइलें अनदेखी करें (KB)"
+  },
+  "setOnly": {
+    "message": "सिर्फ़ ये फ़ाइल प्रकार लें (खाली = सभी)"
+  },
+  "setSkip": {
+    "message": "ये फ़ाइल प्रकार कभी न लें (जैसे jpg, png)"
+  },
+  "setSites": {
+    "message": "इन साइटों के डाउनलोड कभी न लें"
+  },
+  "setCategory": {
+    "message": "यहाँ सहेजें"
+  },
+  "catAuto": {
+    "message": "अपने आप"
+  },
+  "setStart": {
+    "message": "शुरुआत"
+  },
+  "startDefault": {
+    "message": "ऐप तय करे"
+  },
+  "startNow": {
+    "message": "तुरंत"
+  },
+  "startPaused": {
+    "message": "रुका हुआ"
+  },
+  "setSpeed": {
+    "message": "गति सीमा (KB/s, 0 = कोई नहीं)"
+  },
+  "setPort": {
+    "message": "ऐप पोर्ट"
+  },
+  "hintAlt": {
+    "message": "किसी लिंक पर क्लिक करते समय Alt दबाए रखें ताकि ब्राउज़र उसे खुद डाउनलोड करे।"
+  },
+  "hintKeys": {
+    "message": "शॉर्टकट: Alt+Shift+D पेज का वीडियो डाउनलोड करता है, Alt+Shift+L लिंक चुनता है।"
+  },
+  "welTitle": {
+    "message": "Open Source Download Manager तैयार है"
+  },
+  "welLead": {
+    "message": "एक्सटेंशन को हर जगह चलाने के लिए दो आसान कदम।"
+  },
+  "welStep1": {
+    "message": "1. ऐप चालू रखें। पहली बार कुछ भेजने पर ऐप आपसे इस ब्राउज़र को मंज़ूर करने को कहेगा।"
+  },
+  "welStep2": {
+    "message": "2. सभी सुविधाएँ चालू करें ताकि एक्सटेंशन हर वेबसाइट पर डाउनलोड और वीडियो पकड़ सके और आपका लॉगिन साथ भेज सके।"
+  },
+  "welGrant": {
+    "message": "सभी सुविधाएँ चालू करें"
+  },
+  "welDone": {
+    "message": "सभी सुविधाएँ चालू हैं। खुले टैब को रीलोड करें ताकि वहाँ वीडियो बटन दिखे।"
+  },
+  "sending": {
+    "message": "भेज रहे हैं…"
+  },
+  "failed": {
+    "message": "विफल"
+  },
+  "sent": {
+    "message": "भेजा गया"
+  }
+}

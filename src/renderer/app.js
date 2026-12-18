@@ -2011,6 +2011,8 @@ function openSettings (tab = 'general') {
         <label class="field"><span>Ignore browser downloads smaller than (KB, 0 = take all)</span><input type="number" min="0" data-k="browserMinSize" data-kb></label>
         <label class="field"><span>Local port</span><input type="number" min="1024" max="65535" data-k="browserPort"></label>
       </div>
+      <label class="check"><input type="checkbox" data-k="browserRequireToken"> Only accept browsers I have approved (recommended)</label>
+      <p class="hint">The first time the extension sends something, this app asks you to allow it. <button class="btn small" id="bReset" type="button">Forget all approved browsers</button></p>
       <p class="hint">Status: <b id="bStatus"></b></p>`,
     scheduler: `<h4>Scheduler</h4>
       <p class="hint">Scheduled downloads start at the start time and pause at the stop time. Use <b>Schedule</b> in the add dialog or "Add to scheduler" in the right-click menu.</p>
@@ -2073,6 +2075,7 @@ function openSettings (tab = 'general') {
     if (name === 'rss') setupRssPane(pane, s)
     if (name === 'browser') {
       $('#bFolder', pane).onclick = () => api.invoke('show-extension-folder')
+      $('#bReset', pane).onclick = async () => { await api.invoke('browser-reset-token'); toast('Approved browsers forgotten. Each one will ask again.', 'ok') }
       $('#bStatus', pane).textContent = state.integrationOk ? `listening on 127.0.0.1:${state.settings.browserPort}` : 'not running (port busy or turned off)'
     }
     if (name === 'about') {

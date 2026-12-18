@@ -52,6 +52,8 @@ export function defaultSettings (downloadDir) {
     browserShowDialog: true,
     browserMinSize: 0,
     browserPort: 17788,
+    browserToken: '',
+    browserRequireToken: true,
     notifications: true,
     autoCheckUpdates: true,
     autoRetry: true,

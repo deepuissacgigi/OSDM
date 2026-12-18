@@ -1,0 +1,314 @@
+{
+  "extName": {
+    "message": "Open Source Download Manager"
+  },
+  "extDescription": {
+    "message": "Envoie les téléchargements, vidéos et liens du navigateur vers Open Source Download Manager (OSDM) pour Windows."
+  },
+  "cmdSendVideo": {
+    "message": "Télécharger la vidéo de cette page"
+  },
+  "cmdPickLinks": {
+    "message": "Choisir des liens à télécharger sur cette page"
+  },
+  "menuRoot": {
+    "message": "Open Source DM"
+  },
+  "menuLink": {
+    "message": "Télécharger le lien"
+  },
+  "menuLinkAsk": {
+    "message": "Ajouter le lien avec options…"
+  },
+  "menuMedia": {
+    "message": "Télécharger ce média"
+  },
+  "menuVideo": {
+    "message": "Télécharger la vidéo de cette page"
+  },
+  "menuAll": {
+    "message": "Choisir des liens de cette page…"
+  },
+  "menuSelection": {
+    "message": "Télécharger les liens sélectionnés…"
+  },
+  "errNotRunning": {
+    "message": "Open Source Download Manager n’est pas lancé. Démarrez-le puis réessayez."
+  },
+  "errQueued": {
+    "message": "L’application n’est pas lancée. Enregistré, l’envoi se fera au démarrage de l’application."
+  },
+  "errNoLinks": {
+    "message": "Aucun lien trouvé sur cette page."
+  },
+  "errHandover": {
+    "message": "Impossible de transmettre le téléchargement : $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPair": {
+    "message": "L’application n’a pas approuvé ce navigateur. Réessayez et choisissez Autoriser dans l’application."
+  },
+  "sentQueued": {
+    "message": "$P1$ téléchargement(s) enregistré(s) envoyé(s) à l’application.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabPage": {
+    "message": "Cette page"
+  },
+  "tabDownloads": {
+    "message": "Téléchargements"
+  },
+  "tabSettings": {
+    "message": "Paramètres"
+  },
+  "statusConnected": {
+    "message": "Connecté · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusOffline": {
+    "message": "Application non lancée"
+  },
+  "statusUnpaired": {
+    "message": "Pas encore approuvé"
+  },
+  "startApp": {
+    "message": "Démarrer l’application"
+  },
+  "approve": {
+    "message": "Approuver dans l’application"
+  },
+  "queuedNote": {
+    "message": "$P1$ enregistré(s), envoi au démarrage de l’application",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accessText": {
+    "message": "Activez toutes les fonctions : l’extension pourra intercepter téléchargements et vidéos sur tous les sites. D’ici là, le navigateur télécharge lui-même."
+  },
+  "accessBtn": {
+    "message": "Activer"
+  },
+  "videosOnPage": {
+    "message": "Vidéos sur cette page"
+  },
+  "noVideos": {
+    "message": "Aucune vidéo détectée. Lancez la lecture puis rouvrez ceci."
+  },
+  "supportedSite": {
+    "message": "Site vidéo pris en charge : utilisez le bouton ci-dessous pour la meilleure qualité."
+  },
+  "download": {
+    "message": "Télécharger"
+  },
+  "sentOk": {
+    "message": "Envoyé à l’application"
+  },
+  "sendPage": {
+    "message": "Télécharger la vidéo de cette page"
+  },
+  "pickLinks": {
+    "message": "Choisir des liens à télécharger sur cette page…"
+  },
+  "pickVideos": {
+    "message": "Choisir des vidéos sur cette page…"
+  },
+  "linksSent": {
+    "message": "$P1$ liens envoyés. Choisissez dans l’application ceux à télécharger.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoOptions": {
+    "message": "Options vidéo"
+  },
+  "quality": {
+    "message": "Qualité"
+  },
+  "qBest": {
+    "message": "Meilleure disponible"
+  },
+  "q2160": {
+    "message": "4K (2160p)"
+  },
+  "q1080": {
+    "message": "1080p"
+  },
+  "q720": {
+    "message": "720p"
+  },
+  "q480": {
+    "message": "480p"
+  },
+  "qAudio": {
+    "message": "Audio seul (MP3)"
+  },
+  "optSubs": {
+    "message": "Sous-titres"
+  },
+  "optThumb": {
+    "message": "Miniature"
+  },
+  "optPlaylist": {
+    "message": "Toute la playlist"
+  },
+  "checkQuality": {
+    "message": "Vérifier les qualités disponibles"
+  },
+  "checking": {
+    "message": "Vérification…"
+  },
+  "qualitiesFound": {
+    "message": "$P1$ · jusqu’à $P2$p",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "chooseQuality": {
+    "message": "Choisir la qualité"
+  },
+  "streamHls": {
+    "message": "Flux HLS"
+  },
+  "streamDash": {
+    "message": "Flux DASH"
+  },
+  "noDownloads": {
+    "message": "Aucun téléchargement en cours."
+  },
+  "pauseAll": {
+    "message": "Tout mettre en pause"
+  },
+  "resumeAll": {
+    "message": "Tout reprendre"
+  },
+  "pause": {
+    "message": "Pause"
+  },
+  "resume": {
+    "message": "Reprendre"
+  },
+  "openFolder": {
+    "message": "Afficher dans le dossier"
+  },
+  "stDownloading": {
+    "message": "Téléchargement"
+  },
+  "stQueued": {
+    "message": "En attente"
+  },
+  "stPaused": {
+    "message": "En pause"
+  },
+  "stSeeding": {
+    "message": "Partage"
+  },
+  "stError": {
+    "message": "Échec"
+  },
+  "stCompleted": {
+    "message": "Terminé"
+  },
+  "setSendTo": {
+    "message": "Envoyer les téléchargements du navigateur à l’application"
+  },
+  "setVideoBtn": {
+    "message": "Afficher un bouton Télécharger sur les vidéos"
+  },
+  "setMagnet": {
+    "message": "Demander où enregistrer les liens magnet et .torrent"
+  },
+  "setDirect": {
+    "message": "Ajouter sans me demander (ignorer la boîte de dialogue de l’application)"
+  },
+  "setMin": {
+    "message": "Ignorer les fichiers de moins de (Ko)"
+  },
+  "setOnly": {
+    "message": "Ne prendre que ces types de fichiers (vide = tous)"
+  },
+  "setSkip": {
+    "message": "Ne jamais prendre ces types (ex. jpg, png)"
+  },
+  "setSites": {
+    "message": "Ne jamais prendre les téléchargements de ces sites"
+  },
+  "setCategory": {
+    "message": "Enregistrer dans"
+  },
+  "catAuto": {
+    "message": "Automatique"
+  },
+  "setStart": {
+    "message": "Démarrage"
+  },
+  "startDefault": {
+    "message": "Selon l’application"
+  },
+  "startNow": {
+    "message": "Immédiatement"
+  },
+  "startPaused": {
+    "message": "En pause"
+  },
+  "setSpeed": {
+    "message": "Limite de vitesse (Ko/s, 0 = aucune)"
+  },
+  "setPort": {
+    "message": "Port de l’application"
+  },
+  "hintAlt": {
+    "message": "Maintenez Alt en cliquant sur un lien pour que le navigateur le télécharge lui-même."
+  },
+  "hintKeys": {
+    "message": "Raccourcis : Alt+Maj+D télécharge la vidéo de la page, Alt+Maj+L choisit des liens."
+  },
+  "welTitle": {
+    "message": "Open Source Download Manager est prêt"
+  },
+  "welLead": {
+    "message": "Deux étapes rapides pour que l’extension fonctionne partout."
+  },
+  "welStep1": {
+    "message": "1. Laissez l’application ouverte. Au premier envoi, l’application vous demandera d’approuver ce navigateur."
+  },
+  "welStep2": {
+    "message": "2. Activez toutes les fonctions pour que l’extension intercepte téléchargements et vidéos sur tous les sites et transmette votre connexion."
+  },
+  "welGrant": {
+    "message": "Activer toutes les fonctions"
+  },
+  "welDone": {
+    "message": "Toutes les fonctions sont activées. Rechargez les onglets ouverts pour y obtenir le bouton vidéo."
+  },
+  "sending": {
+    "message": "Envoi…"
+  },
+  "failed": {
+    "message": "Échec"
+  },
+  "sent": {
+    "message": "Envoyé"
+  }
+}

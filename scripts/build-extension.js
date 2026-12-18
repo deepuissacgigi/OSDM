@@ -21,7 +21,7 @@ export function manifests () {
   const chrome = structuredClone(base)
   const firefox = structuredClone(base)
   // Firefox runs MV3 backgrounds as event pages, not service workers.
-  firefox.background = { scripts: ['background.js'] }
+  firefox.background = { scripts: ['rules.js', 'background.js'] }
   firefox.browser_specific_settings = {
     gecko: {
       id: FIREFOX_ID,

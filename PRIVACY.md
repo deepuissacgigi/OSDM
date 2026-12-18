@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated: 16 December 2026_
+_Last updated: 18 December 2026_
 
 Open Source Download Manager (OSDM) and its browser extension do not collect, store or send any personal data to the developers or to anyone else. There are no accounts, no analytics and no advertising.
 
@@ -12,6 +12,8 @@ The extension only talks to the Open Source Download Manager app running on **yo
 - the file name and size the browser reported;
 - your browser's user-agent string;
 - the cookies the browser holds for that site, so downloads that need you to be signed in keep working.
+
+Before the app accepts anything, you approve the browser once in a dialog inside the app. The extension then keeps a random pairing code in its own storage, and the app refuses requests without it. If the app is closed, links you send are kept in the browser's storage until the app starts. The extension's settings and this queue stay in your browser.
 
 It also watches the network requests made by the pages you visit, **only to spot video and audio streams** so it can offer to download them. This list stays in the browser's memory and is cleared when you leave the page.
 

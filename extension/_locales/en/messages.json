@@ -1,0 +1,314 @@
+{
+  "extName": {
+    "message": "Open Source Download Manager"
+  },
+  "extDescription": {
+    "message": "Send downloads, videos and links from your browser to Open Source Download Manager (OSDM) for Windows."
+  },
+  "cmdSendVideo": {
+    "message": "Download the video on this page"
+  },
+  "cmdPickLinks": {
+    "message": "Pick links to download from this page"
+  },
+  "menuRoot": {
+    "message": "Open Source DM"
+  },
+  "menuLink": {
+    "message": "Download link"
+  },
+  "menuLinkAsk": {
+    "message": "Add link with options…"
+  },
+  "menuMedia": {
+    "message": "Download this media"
+  },
+  "menuVideo": {
+    "message": "Download video from this page"
+  },
+  "menuAll": {
+    "message": "Pick links from this page…"
+  },
+  "menuSelection": {
+    "message": "Download selected links…"
+  },
+  "errNotRunning": {
+    "message": "Open Source Download Manager is not running. Start it and try again."
+  },
+  "errQueued": {
+    "message": "The app is not running. Saved, and it will be sent when the app starts."
+  },
+  "errNoLinks": {
+    "message": "No links found on this page."
+  },
+  "errHandover": {
+    "message": "Could not hand the download over: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPair": {
+    "message": "The app did not approve this browser. Try again and choose Allow in the app."
+  },
+  "sentQueued": {
+    "message": "Sent $P1$ saved download(s) to the app.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabPage": {
+    "message": "This page"
+  },
+  "tabDownloads": {
+    "message": "Downloads"
+  },
+  "tabSettings": {
+    "message": "Settings"
+  },
+  "statusConnected": {
+    "message": "Connected · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusOffline": {
+    "message": "App not running"
+  },
+  "statusUnpaired": {
+    "message": "Not approved yet"
+  },
+  "startApp": {
+    "message": "Start the app"
+  },
+  "approve": {
+    "message": "Approve in the app"
+  },
+  "queuedNote": {
+    "message": "$P1$ saved, will be sent when the app starts",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accessText": {
+    "message": "Turn on full features: lets the extension catch downloads and videos on all websites. Until then the browser downloads files itself."
+  },
+  "accessBtn": {
+    "message": "Turn on"
+  },
+  "videosOnPage": {
+    "message": "Videos on this page"
+  },
+  "noVideos": {
+    "message": "No videos detected yet. Start playing the video, then open this again."
+  },
+  "supportedSite": {
+    "message": "This is a supported video site: use the button below for the best quality."
+  },
+  "download": {
+    "message": "Download"
+  },
+  "sentOk": {
+    "message": "Sent to the app"
+  },
+  "sendPage": {
+    "message": "Download video on this page"
+  },
+  "pickLinks": {
+    "message": "Pick links to download from this page…"
+  },
+  "pickVideos": {
+    "message": "Pick videos on this page…"
+  },
+  "linksSent": {
+    "message": "Sent $P1$ links. Choose which to download in the app.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoOptions": {
+    "message": "Video options"
+  },
+  "quality": {
+    "message": "Quality"
+  },
+  "qBest": {
+    "message": "Best available"
+  },
+  "q2160": {
+    "message": "4K (2160p)"
+  },
+  "q1080": {
+    "message": "1080p"
+  },
+  "q720": {
+    "message": "720p"
+  },
+  "q480": {
+    "message": "480p"
+  },
+  "qAudio": {
+    "message": "Audio only (MP3)"
+  },
+  "optSubs": {
+    "message": "Subtitles"
+  },
+  "optThumb": {
+    "message": "Thumbnail"
+  },
+  "optPlaylist": {
+    "message": "Whole playlist"
+  },
+  "checkQuality": {
+    "message": "Check available qualities"
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "qualitiesFound": {
+    "message": "$P1$ · up to $P2$p",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "chooseQuality": {
+    "message": "Choose quality"
+  },
+  "streamHls": {
+    "message": "HLS stream"
+  },
+  "streamDash": {
+    "message": "DASH stream"
+  },
+  "noDownloads": {
+    "message": "Nothing is downloading."
+  },
+  "pauseAll": {
+    "message": "Pause all"
+  },
+  "resumeAll": {
+    "message": "Resume all"
+  },
+  "pause": {
+    "message": "Pause"
+  },
+  "resume": {
+    "message": "Resume"
+  },
+  "openFolder": {
+    "message": "Show in folder"
+  },
+  "stDownloading": {
+    "message": "Downloading"
+  },
+  "stQueued": {
+    "message": "Queued"
+  },
+  "stPaused": {
+    "message": "Paused"
+  },
+  "stSeeding": {
+    "message": "Seeding"
+  },
+  "stError": {
+    "message": "Failed"
+  },
+  "stCompleted": {
+    "message": "Done"
+  },
+  "setSendTo": {
+    "message": "Send browser downloads to the app"
+  },
+  "setVideoBtn": {
+    "message": "Show a Download button on videos"
+  },
+  "setMagnet": {
+    "message": "Ask where to save magnet and .torrent links"
+  },
+  "setDirect": {
+    "message": "Add without asking me (skip the app’s dialog)"
+  },
+  "setMin": {
+    "message": "Ignore files smaller than (KB)"
+  },
+  "setOnly": {
+    "message": "Only take these file types (empty = all)"
+  },
+  "setSkip": {
+    "message": "Never take these file types (e.g. jpg, png)"
+  },
+  "setSites": {
+    "message": "Never take downloads from these sites"
+  },
+  "setCategory": {
+    "message": "Save into"
+  },
+  "catAuto": {
+    "message": "Automatic"
+  },
+  "setStart": {
+    "message": "Start"
+  },
+  "startDefault": {
+    "message": "As the app decides"
+  },
+  "startNow": {
+    "message": "Right away"
+  },
+  "startPaused": {
+    "message": "Paused"
+  },
+  "setSpeed": {
+    "message": "Speed limit (KB/s, 0 = none)"
+  },
+  "setPort": {
+    "message": "App port"
+  },
+  "hintAlt": {
+    "message": "Hold Alt while clicking a link to let the browser download it instead."
+  },
+  "hintKeys": {
+    "message": "Shortcuts: Alt+Shift+D downloads the video on the page, Alt+Shift+L picks links."
+  },
+  "welTitle": {
+    "message": "Open Source Download Manager is ready"
+  },
+  "welLead": {
+    "message": "Two quick steps make the extension work everywhere."
+  },
+  "welStep1": {
+    "message": "1. Keep the app running. The first time the extension sends something, the app asks you to approve this browser."
+  },
+  "welStep2": {
+    "message": "2. Turn on full features so the extension can catch downloads and videos on every website and pass your sign-in along."
+  },
+  "welGrant": {
+    "message": "Turn on full features"
+  },
+  "welDone": {
+    "message": "Full features are on. Reload open tabs to get the video button there."
+  },
+  "sending": {
+    "message": "Sending…"
+  },
+  "failed": {
+    "message": "Failed"
+  },
+  "sent": {
+    "message": "Sent"
+  }
+}

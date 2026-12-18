@@ -20,6 +20,7 @@ import { classifyLinks, fetchPageLinks, cookieHeaderFor } from './grabber.js'
 import { httpRequest } from './engine/http-client.js'
 import { filenameFromDisposition, filenameFromUrl, isMagnet, isHttpUrl, CATEGORIES, freeSpace } from './engine/util.js'
 import { isFtpUrl } from './engine/ftp-download.js'
+import crypto from 'node:crypto'
 import { RssWatcher } from './rss.js'
 import { VpnGuard, listAdapters, makeTorrent } from './torrent-tools.js'
 
@@ -478,6 +479,7 @@ manager.on('settings', (s) => {
 // ---------------- external adds (browser, clipboard, argv) ----------------
 
 async function externalAdd (req) {
+  // (req may be rewritten below)
   const s = manager.settings
   if (req.source === 'browser' && s.browserMinSize > 0 && req.fileSize > 0 && req.fileSize < s.browserMinSize) {
     return { skipped: true }
@@ -492,7 +494,12 @@ async function externalAdd (req) {
     })
     return { prompted: true }
   }
-  const showDialog = req.source === 'browser' ? s.browserShowDialog : true
+  // "Send to" choices from the extension: a category becomes its folder.
+  if (req.category) {
+    const cat = req.category === 'Torrents' || CATEGORIES[req.category] || req.category === 'Other' ? req.category : null
+    if (cat) req = { ...req, dir: path.join(s.downloadDir, cat) }
+  }
+  const showDialog = req.confirm ? true : req.source === 'browser' ? s.browserShowDialog : true
   if (showDialog && !req.direct) {
     promptAdd(req)
     return { prompted: true }
@@ -523,6 +530,57 @@ function addPicked ({ urls, referer, cookieJar, userAgent, dir, start }) {
     result.duplicates.push(...r.duplicates)
   }
   return result
+}
+
+// ---------------- browser pairing and live list ----------------
+
+let pairing = null
+let pairBlockedUntil = 0
+
+/** Ask the user, in the app, whether a browser extension may connect. Resolves with the token or null. */
+function askToPair (origin) {
+  if (pairing) return pairing
+  if (Date.now() < pairBlockedUntil) return Promise.resolve(null)
+  pairing = (async () => {
+    try {
+      showWindow()
+      const r = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['Allow', 'Deny'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Open Source Download Manager',
+        message: 'Allow a browser extension to send downloads to this app?',
+        detail: 'Only allow this if you just installed or used the Open Source Download Manager extension.\n\n' + String(origin).slice(0, 80)
+      })
+      if (r.response !== 0) { pairBlockedUntil = Date.now() + 60 * 1000; return null }
+      return manager.settings.browserToken
+    } finally { pairing = null }
+  })()
+  return pairing
+}
+
+function browserList () {
+  const snap = manager.snapshot()
+  const live = snap.filter((i) => ['downloading', 'connecting', 'queued', 'paused', 'seeding', 'awaiting-selection', 'error'].includes(i.status))
+  const done = snap.filter((i) => i.status === 'completed').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0)).slice(0, 5)
+  const pick = (i) => ({ id: i.id, name: i.filename, status: i.status, size: i.size, downloaded: i.downloaded, speed: i.speed, eta: i.eta, type: i.type, error: i.error })
+  const t = manager.totals()
+  return { items: [...live.slice(0, 30), ...done].map(pick), totals: { down: t.down, up: t.up, active: t.active } }
+}
+
+function browserAction (action, id) {
+  if (action === 'pause-all') { manager.pauseAll(); return true }
+  if (action === 'resume-all') { manager.resumeAll(); return true }
+  const item = id ? manager.get(id) : null
+  if (!item) return false
+  if (action === 'pause') manager.pause([id])
+  else if (action === 'resume') manager.resume([id])
+  else if (action === 'open-folder') {
+    if (item.path && fs.existsSync(item.path)) shell.showItemInFolder(item.path)
+    else shell.openPath(item.dir || manager.settings.downloadDir)
+  } else return false
+  return true
 }
 
 function promptAdd (data) {
@@ -697,6 +755,11 @@ function registerIpc () {
     const target = item.files.length === 1 ? item.path : path.join(item.path, f.path)
     if (!fs.existsSync(target)) return 'The file has not been written yet'
     return (await shell.openPath(target)) || null
+  })
+  h('browser-reset-token', async () => {
+    await manager.updateSettings({ browserToken: crypto.randomBytes(24).toString('hex') })
+    pairBlockedUntil = 0
+    return true
   })
   h('file-priority', (id, index, priority) => manager.setFilePriority(id, index, priority))
   h('ban-peer', (id, address) => manager.banPeer(id, address))
@@ -880,10 +943,18 @@ app.whenReady().then(async () => {
   updater = new Updater({ settings: () => manager.settings, send, log, notify })
   updater.start()
 
+  if (!manager.settings.browserToken) await manager.updateSettings({ browserToken: crypto.randomBytes(24).toString('hex') })
   integration = new IntegrationServer({
     port: manager.settings.browserPort || 17788,
     version: app.getVersion(),
     onAdd: externalAdd,
+    onPair: askToPair,
+    onList: () => browserList(),
+    onAction: (action, id) => browserAction(action, id),
+    onOptions: () => ({ categories: [...Object.keys(CATEGORIES), 'Other', 'Torrents'], accent: accentColor(), downloadDir: manager.settings.downloadDir, version: app.getVersion() }),
+    onFormats: (url) => manager.mediaTools.probe(url),
+    getToken: () => manager.settings.browserToken,
+    requireToken: () => manager.settings.browserRequireToken !== false,
     log
   })
   if (manager.settings.browserIntegration) {

@@ -1,0 +1,314 @@
+{
+  "extName": {
+    "message": "Open Source Download Manager"
+  },
+  "extDescription": {
+    "message": "Envía descargas, vídeos y enlaces del navegador a Open Source Download Manager (OSDM) para Windows."
+  },
+  "cmdSendVideo": {
+    "message": "Descargar el vídeo de esta página"
+  },
+  "cmdPickLinks": {
+    "message": "Elegir enlaces para descargar de esta página"
+  },
+  "menuRoot": {
+    "message": "Open Source DM"
+  },
+  "menuLink": {
+    "message": "Descargar enlace"
+  },
+  "menuLinkAsk": {
+    "message": "Añadir enlace con opciones…"
+  },
+  "menuMedia": {
+    "message": "Descargar este contenido"
+  },
+  "menuVideo": {
+    "message": "Descargar vídeo de esta página"
+  },
+  "menuAll": {
+    "message": "Elegir enlaces de esta página…"
+  },
+  "menuSelection": {
+    "message": "Descargar enlaces seleccionados…"
+  },
+  "errNotRunning": {
+    "message": "Open Source Download Manager no está en ejecución. Ábrelo e inténtalo de nuevo."
+  },
+  "errQueued": {
+    "message": "La aplicación no está en ejecución. Guardado; se enviará cuando se abra."
+  },
+  "errNoLinks": {
+    "message": "No se encontraron enlaces en esta página."
+  },
+  "errHandover": {
+    "message": "No se pudo entregar la descarga: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPair": {
+    "message": "La aplicación no aprobó este navegador. Inténtalo de nuevo y elige Permitir en la aplicación."
+  },
+  "sentQueued": {
+    "message": "Se enviaron $P1$ descarga(s) guardada(s) a la aplicación.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabPage": {
+    "message": "Esta página"
+  },
+  "tabDownloads": {
+    "message": "Descargas"
+  },
+  "tabSettings": {
+    "message": "Ajustes"
+  },
+  "statusConnected": {
+    "message": "Conectado · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusOffline": {
+    "message": "Aplicación no iniciada"
+  },
+  "statusUnpaired": {
+    "message": "Aún sin aprobar"
+  },
+  "startApp": {
+    "message": "Iniciar la aplicación"
+  },
+  "approve": {
+    "message": "Aprobar en la aplicación"
+  },
+  "queuedNote": {
+    "message": "$P1$ guardada(s), se enviarán cuando se abra la aplicación",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accessText": {
+    "message": "Activa todas las funciones: permite que la extensión capture descargas y vídeos en todos los sitios. Hasta entonces el navegador descarga por sí mismo."
+  },
+  "accessBtn": {
+    "message": "Activar"
+  },
+  "videosOnPage": {
+    "message": "Vídeos en esta página"
+  },
+  "noVideos": {
+    "message": "Aún no se detectan vídeos. Reproduce el vídeo y abre esto de nuevo."
+  },
+  "supportedSite": {
+    "message": "Este es un sitio de vídeo compatible: usa el botón de abajo para la mejor calidad."
+  },
+  "download": {
+    "message": "Descargar"
+  },
+  "sentOk": {
+    "message": "Enviado a la aplicación"
+  },
+  "sendPage": {
+    "message": "Descargar el vídeo de esta página"
+  },
+  "pickLinks": {
+    "message": "Elegir enlaces para descargar de esta página…"
+  },
+  "pickVideos": {
+    "message": "Elegir vídeos de esta página…"
+  },
+  "linksSent": {
+    "message": "Se enviaron $P1$ enlaces. Elige cuáles descargar en la aplicación.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoOptions": {
+    "message": "Opciones de vídeo"
+  },
+  "quality": {
+    "message": "Calidad"
+  },
+  "qBest": {
+    "message": "La mejor disponible"
+  },
+  "q2160": {
+    "message": "4K (2160p)"
+  },
+  "q1080": {
+    "message": "1080p"
+  },
+  "q720": {
+    "message": "720p"
+  },
+  "q480": {
+    "message": "480p"
+  },
+  "qAudio": {
+    "message": "Solo audio (MP3)"
+  },
+  "optSubs": {
+    "message": "Subtítulos"
+  },
+  "optThumb": {
+    "message": "Miniatura"
+  },
+  "optPlaylist": {
+    "message": "Lista completa"
+  },
+  "checkQuality": {
+    "message": "Comprobar calidades disponibles"
+  },
+  "checking": {
+    "message": "Comprobando…"
+  },
+  "qualitiesFound": {
+    "message": "$P1$ · hasta $P2$p",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "chooseQuality": {
+    "message": "Elegir calidad"
+  },
+  "streamHls": {
+    "message": "Flujo HLS"
+  },
+  "streamDash": {
+    "message": "Flujo DASH"
+  },
+  "noDownloads": {
+    "message": "No se está descargando nada."
+  },
+  "pauseAll": {
+    "message": "Pausar todo"
+  },
+  "resumeAll": {
+    "message": "Reanudar todo"
+  },
+  "pause": {
+    "message": "Pausar"
+  },
+  "resume": {
+    "message": "Reanudar"
+  },
+  "openFolder": {
+    "message": "Mostrar en carpeta"
+  },
+  "stDownloading": {
+    "message": "Descargando"
+  },
+  "stQueued": {
+    "message": "En cola"
+  },
+  "stPaused": {
+    "message": "En pausa"
+  },
+  "stSeeding": {
+    "message": "Sembrando"
+  },
+  "stError": {
+    "message": "Error"
+  },
+  "stCompleted": {
+    "message": "Listo"
+  },
+  "setSendTo": {
+    "message": "Enviar las descargas del navegador a la aplicación"
+  },
+  "setVideoBtn": {
+    "message": "Mostrar un botón Descargar sobre los vídeos"
+  },
+  "setMagnet": {
+    "message": "Preguntar dónde guardar los enlaces magnet y .torrent"
+  },
+  "setDirect": {
+    "message": "Añadir sin preguntar (omitir el diálogo de la aplicación)"
+  },
+  "setMin": {
+    "message": "Ignorar archivos menores de (KB)"
+  },
+  "setOnly": {
+    "message": "Tomar solo estos tipos de archivo (vacío = todos)"
+  },
+  "setSkip": {
+    "message": "No tomar nunca estos tipos (p. ej. jpg, png)"
+  },
+  "setSites": {
+    "message": "No tomar nunca descargas de estos sitios"
+  },
+  "setCategory": {
+    "message": "Guardar en"
+  },
+  "catAuto": {
+    "message": "Automático"
+  },
+  "setStart": {
+    "message": "Inicio"
+  },
+  "startDefault": {
+    "message": "Según decida la aplicación"
+  },
+  "startNow": {
+    "message": "De inmediato"
+  },
+  "startPaused": {
+    "message": "En pausa"
+  },
+  "setSpeed": {
+    "message": "Límite de velocidad (KB/s, 0 = ninguno)"
+  },
+  "setPort": {
+    "message": "Puerto de la aplicación"
+  },
+  "hintAlt": {
+    "message": "Mantén Alt al hacer clic en un enlace para que lo descargue el navegador."
+  },
+  "hintKeys": {
+    "message": "Atajos: Alt+Mayús+D descarga el vídeo de la página, Alt+Mayús+L elige enlaces."
+  },
+  "welTitle": {
+    "message": "Open Source Download Manager está listo"
+  },
+  "welLead": {
+    "message": "Dos pasos rápidos para que la extensión funcione en todas partes."
+  },
+  "welStep1": {
+    "message": "1. Mantén la aplicación abierta. La primera vez que la extensión envíe algo, la aplicación te pedirá aprobar este navegador."
+  },
+  "welStep2": {
+    "message": "2. Activa todas las funciones para que la extensión capture descargas y vídeos en cualquier sitio y pase tu sesión."
+  },
+  "welGrant": {
+    "message": "Activar todas las funciones"
+  },
+  "welDone": {
+    "message": "Todas las funciones están activas. Recarga las pestañas abiertas para tener el botón de vídeo."
+  },
+  "sending": {
+    "message": "Enviando…"
+  },
+  "failed": {
+    "message": "Error"
+  },
+  "sent": {
+    "message": "Enviado"
+  }
+}

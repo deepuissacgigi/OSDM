@@ -58,6 +58,12 @@ Send downloads, videos and links to Open Source Download Manager: faster multi-c
 > • Pick links: choose files from every link on a page, filtered by type (videos, music, documents, archives…).
 > • Right-click any link, image or video to send it to the app.
 > • Your browser's sign-in cookies go with each download, so files behind a login still work.
+> • Pick the video quality (4K, 1080p, audio only), subtitles and thumbnail before sending. HLS streams list their resolutions.
+> • The popup shows your downloads live, with pause, resume and "show in folder". The toolbar badge counts videos on the page, or downloads running.
+> • Rules for what the app takes: file types, minimum size and sites to leave alone. Hold Alt while clicking to let the browser download a file itself.
+> • Magnet and .torrent links ask where to save them. Shortcuts: Alt+Shift+D (video), Alt+Shift+L (links).
+> • Links sent while the app is closed are kept and delivered when it starts. The app asks you to approve each browser before it accepts anything.
+> • Available in English, German, Spanish, French, Hindi, Portuguese (Brazil) and Chinese (Simplified).
 >
 > Requires the free Open Source Download Manager app for Windows: https://github.com/deepuissacgigi/OSDM/releases
 > Nothing is sent anywhere except to the app on your own computer.
@@ -69,13 +75,15 @@ Send downloads, videos and links to Open Source Download Manager: faster multi-c
 | Permission | Reason |
 | --- | --- |
 | `downloads` | Take over downloads the browser starts and hand them to the desktop app. |
-| `webRequest` + access to all sites | Spot video and audio streams on the page you're viewing so they can be downloaded. |
+| `webRequest` + access to all sites (optional, the user turns it on) | Spot video and audio streams on the page you're viewing so they can be downloaded, and notice downloads started by a form POST so they are left to the browser. Until the user grants it, the extension does not touch downloads. |
 | `cookies` | Pass the site's cookies to the app so downloads that need you to be signed in work. |
 | `scripting`, `activeTab` | Read the links on the current page when you choose "Pick links". |
 | `contextMenus` | Right-click menu entries. |
+| `alarms` | Once a minute: deliver links saved while the app was closed, and refresh the toolbar badge. |
+| Access to `http://127.0.0.1` | Talk to the desktop app on the user's own computer. |
 | `storage` | Remember the extension's settings. |
 | `notifications` | Tell you when the app isn't running or a hand-over failed. |
-| Content script on all sites | Show the Download button over videos. |
+| Content script on all sites (registered only after the user grants site access) | Show the Download button over videos, notice Alt+click, and catch magnet and .torrent links. |
 
 Single purpose (Chrome): *"Send downloads, videos and links from the browser to the Open Source Download Manager desktop app."*
 

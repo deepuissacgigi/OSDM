@@ -272,6 +272,7 @@ export class MediaDownload extends EventEmitter {
       const h = q === 'best' ? '' : `[height<=${q}]`
       args.push('-f', `b${h}/b`)
     }
+    if (media.thumbnail && ffmpeg) args.push('--embed-thumbnail')
     if (media.subtitles) args.push('--write-subs', '--sub-langs', 'en.*,live_chat-', '--embed-subs')
     if (item.referer) args.push('--referer', item.referer)
     const ua = item.headers?.['User-Agent'] || this.settings.userAgent

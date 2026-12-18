@@ -1,0 +1,314 @@
+{
+  "extName": {
+    "message": "Open Source Download Manager"
+  },
+  "extDescription": {
+    "message": "把浏览器中的下载、视频和链接发送到 Windows 版 Open Source Download Manager (OSDM)。"
+  },
+  "cmdSendVideo": {
+    "message": "下载此页面的视频"
+  },
+  "cmdPickLinks": {
+    "message": "选择此页面要下载的链接"
+  },
+  "menuRoot": {
+    "message": "Open Source DM"
+  },
+  "menuLink": {
+    "message": "下载链接"
+  },
+  "menuLinkAsk": {
+    "message": "带选项添加链接…"
+  },
+  "menuMedia": {
+    "message": "下载此媒体"
+  },
+  "menuVideo": {
+    "message": "下载此页面的视频"
+  },
+  "menuAll": {
+    "message": "选择此页面的链接…"
+  },
+  "menuSelection": {
+    "message": "下载所选链接…"
+  },
+  "errNotRunning": {
+    "message": "Open Source Download Manager 未运行。请启动后重试。"
+  },
+  "errQueued": {
+    "message": "应用未运行。已保存，应用启动后会发送。"
+  },
+  "errNoLinks": {
+    "message": "此页面上没有找到链接。"
+  },
+  "errHandover": {
+    "message": "无法交出下载：$P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPair": {
+    "message": "应用未批准此浏览器。请重试并在应用中选择“允许”。"
+  },
+  "sentQueued": {
+    "message": "已向应用发送 $P1$ 个已保存的下载。",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabPage": {
+    "message": "此页面"
+  },
+  "tabDownloads": {
+    "message": "下载"
+  },
+  "tabSettings": {
+    "message": "设置"
+  },
+  "statusConnected": {
+    "message": "已连接 · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusOffline": {
+    "message": "应用未运行"
+  },
+  "statusUnpaired": {
+    "message": "尚未批准"
+  },
+  "startApp": {
+    "message": "启动应用"
+  },
+  "approve": {
+    "message": "在应用中批准"
+  },
+  "queuedNote": {
+    "message": "已保存 $P1$ 个，应用启动后发送",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accessText": {
+    "message": "开启全部功能：允许扩展在所有网站上捕获下载和视频。在此之前，浏览器会自己下载文件。"
+  },
+  "accessBtn": {
+    "message": "开启"
+  },
+  "videosOnPage": {
+    "message": "此页面的视频"
+  },
+  "noVideos": {
+    "message": "尚未检测到视频。请先播放视频，然后再次打开此窗口。"
+  },
+  "supportedSite": {
+    "message": "这是受支持的视频网站：使用下方按钮可获得最佳画质。"
+  },
+  "download": {
+    "message": "下载"
+  },
+  "sentOk": {
+    "message": "已发送到应用"
+  },
+  "sendPage": {
+    "message": "下载此页面的视频"
+  },
+  "pickLinks": {
+    "message": "选择此页面要下载的链接…"
+  },
+  "pickVideos": {
+    "message": "选择此页面的视频…"
+  },
+  "linksSent": {
+    "message": "已发送 $P1$ 个链接。请在应用中选择要下载的内容。",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoOptions": {
+    "message": "视频选项"
+  },
+  "quality": {
+    "message": "画质"
+  },
+  "qBest": {
+    "message": "最佳可用"
+  },
+  "q2160": {
+    "message": "4K (2160p)"
+  },
+  "q1080": {
+    "message": "1080p"
+  },
+  "q720": {
+    "message": "720p"
+  },
+  "q480": {
+    "message": "480p"
+  },
+  "qAudio": {
+    "message": "仅音频 (MP3)"
+  },
+  "optSubs": {
+    "message": "字幕"
+  },
+  "optThumb": {
+    "message": "缩略图"
+  },
+  "optPlaylist": {
+    "message": "整个播放列表"
+  },
+  "checkQuality": {
+    "message": "检查可用画质"
+  },
+  "checking": {
+    "message": "正在检查…"
+  },
+  "qualitiesFound": {
+    "message": "$P1$ · 最高 $P2$p",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "chooseQuality": {
+    "message": "选择画质"
+  },
+  "streamHls": {
+    "message": "HLS 流"
+  },
+  "streamDash": {
+    "message": "DASH 流"
+  },
+  "noDownloads": {
+    "message": "没有正在下载的内容。"
+  },
+  "pauseAll": {
+    "message": "全部暂停"
+  },
+  "resumeAll": {
+    "message": "全部继续"
+  },
+  "pause": {
+    "message": "暂停"
+  },
+  "resume": {
+    "message": "继续"
+  },
+  "openFolder": {
+    "message": "在文件夹中显示"
+  },
+  "stDownloading": {
+    "message": "下载中"
+  },
+  "stQueued": {
+    "message": "排队中"
+  },
+  "stPaused": {
+    "message": "已暂停"
+  },
+  "stSeeding": {
+    "message": "做种中"
+  },
+  "stError": {
+    "message": "失败"
+  },
+  "stCompleted": {
+    "message": "完成"
+  },
+  "setSendTo": {
+    "message": "把浏览器下载发送到应用"
+  },
+  "setVideoBtn": {
+    "message": "在视频上显示下载按钮"
+  },
+  "setMagnet": {
+    "message": "磁力和 .torrent 链接先询问保存位置"
+  },
+  "setDirect": {
+    "message": "直接添加，不再询问（跳过应用的对话框）"
+  },
+  "setMin": {
+    "message": "忽略小于以下大小的文件 (KB)"
+  },
+  "setOnly": {
+    "message": "只接管这些文件类型（留空 = 全部）"
+  },
+  "setSkip": {
+    "message": "从不接管这些文件类型（如 jpg, png）"
+  },
+  "setSites": {
+    "message": "从不接管这些网站的下载"
+  },
+  "setCategory": {
+    "message": "保存到"
+  },
+  "catAuto": {
+    "message": "自动"
+  },
+  "setStart": {
+    "message": "开始方式"
+  },
+  "startDefault": {
+    "message": "由应用决定"
+  },
+  "startNow": {
+    "message": "立即"
+  },
+  "startPaused": {
+    "message": "暂停"
+  },
+  "setSpeed": {
+    "message": "速度限制 (KB/s，0 = 不限)"
+  },
+  "setPort": {
+    "message": "应用端口"
+  },
+  "hintAlt": {
+    "message": "点击链接时按住 Alt，可让浏览器自己下载。"
+  },
+  "hintKeys": {
+    "message": "快捷键：Alt+Shift+D 下载页面视频，Alt+Shift+L 选择链接。"
+  },
+  "welTitle": {
+    "message": "Open Source Download Manager 已就绪"
+  },
+  "welLead": {
+    "message": "两个简单步骤，让扩展在所有地方都能用。"
+  },
+  "welStep1": {
+    "message": "1. 保持应用运行。扩展第一次发送内容时，应用会请你批准此浏览器。"
+  },
+  "welStep2": {
+    "message": "2. 开启全部功能，扩展才能在每个网站上捕获下载和视频，并带上你的登录状态。"
+  },
+  "welGrant": {
+    "message": "开启全部功能"
+  },
+  "welDone": {
+    "message": "全部功能已开启。重新加载已打开的标签页即可看到视频按钮。"
+  },
+  "sending": {
+    "message": "正在发送…"
+  },
+  "failed": {
+    "message": "失败"
+  },
+  "sent": {
+    "message": "已发送"
+  }
+}

@@ -1,0 +1,314 @@
+{
+  "extName": {
+    "message": "Open Source Download Manager"
+  },
+  "extDescription": {
+    "message": "Sendet Downloads, Videos und Links aus dem Browser an Open Source Download Manager (OSDM) für Windows."
+  },
+  "cmdSendVideo": {
+    "message": "Video dieser Seite herunterladen"
+  },
+  "cmdPickLinks": {
+    "message": "Links dieser Seite zum Herunterladen auswählen"
+  },
+  "menuRoot": {
+    "message": "Open Source DM"
+  },
+  "menuLink": {
+    "message": "Link herunterladen"
+  },
+  "menuLinkAsk": {
+    "message": "Link mit Optionen hinzufügen…"
+  },
+  "menuMedia": {
+    "message": "Dieses Medium herunterladen"
+  },
+  "menuVideo": {
+    "message": "Video dieser Seite herunterladen"
+  },
+  "menuAll": {
+    "message": "Links dieser Seite auswählen…"
+  },
+  "menuSelection": {
+    "message": "Ausgewählte Links herunterladen…"
+  },
+  "errNotRunning": {
+    "message": "Open Source Download Manager läuft nicht. Starte die App und versuche es erneut."
+  },
+  "errQueued": {
+    "message": "Die App läuft nicht. Gespeichert, wird beim Start der App gesendet."
+  },
+  "errNoLinks": {
+    "message": "Auf dieser Seite wurden keine Links gefunden."
+  },
+  "errHandover": {
+    "message": "Der Download konnte nicht übergeben werden: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPair": {
+    "message": "Die App hat diesen Browser nicht zugelassen. Versuche es erneut und wähle in der App „Zulassen“."
+  },
+  "sentQueued": {
+    "message": "$P1$ gespeicherte(r) Download(s) an die App gesendet.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabPage": {
+    "message": "Diese Seite"
+  },
+  "tabDownloads": {
+    "message": "Downloads"
+  },
+  "tabSettings": {
+    "message": "Einstellungen"
+  },
+  "statusConnected": {
+    "message": "Verbunden · $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusOffline": {
+    "message": "App läuft nicht"
+  },
+  "statusUnpaired": {
+    "message": "Noch nicht zugelassen"
+  },
+  "startApp": {
+    "message": "App starten"
+  },
+  "approve": {
+    "message": "In der App zulassen"
+  },
+  "queuedNote": {
+    "message": "$P1$ gespeichert, wird beim Start der App gesendet",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "accessText": {
+    "message": "Alle Funktionen aktivieren: erlaubt der Erweiterung, Downloads und Videos auf allen Websites abzufangen. Bis dahin lädt der Browser Dateien selbst herunter."
+  },
+  "accessBtn": {
+    "message": "Aktivieren"
+  },
+  "videosOnPage": {
+    "message": "Videos auf dieser Seite"
+  },
+  "noVideos": {
+    "message": "Noch keine Videos erkannt. Starte das Video und öffne dies erneut."
+  },
+  "supportedSite": {
+    "message": "Dies ist eine unterstützte Videoseite: Nutze die Schaltfläche unten für die beste Qualität."
+  },
+  "download": {
+    "message": "Herunterladen"
+  },
+  "sentOk": {
+    "message": "An die App gesendet"
+  },
+  "sendPage": {
+    "message": "Video dieser Seite herunterladen"
+  },
+  "pickLinks": {
+    "message": "Links dieser Seite zum Herunterladen auswählen…"
+  },
+  "pickVideos": {
+    "message": "Videos dieser Seite auswählen…"
+  },
+  "linksSent": {
+    "message": "$P1$ Links gesendet. Wähle in der App, was heruntergeladen wird.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoOptions": {
+    "message": "Videooptionen"
+  },
+  "quality": {
+    "message": "Qualität"
+  },
+  "qBest": {
+    "message": "Beste verfügbare"
+  },
+  "q2160": {
+    "message": "4K (2160p)"
+  },
+  "q1080": {
+    "message": "1080p"
+  },
+  "q720": {
+    "message": "720p"
+  },
+  "q480": {
+    "message": "480p"
+  },
+  "qAudio": {
+    "message": "Nur Audio (MP3)"
+  },
+  "optSubs": {
+    "message": "Untertitel"
+  },
+  "optThumb": {
+    "message": "Vorschaubild"
+  },
+  "optPlaylist": {
+    "message": "Ganze Playlist"
+  },
+  "checkQuality": {
+    "message": "Verfügbare Qualitäten prüfen"
+  },
+  "checking": {
+    "message": "Prüfe…"
+  },
+  "qualitiesFound": {
+    "message": "$P1$ · bis zu $P2$p",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "chooseQuality": {
+    "message": "Qualität wählen"
+  },
+  "streamHls": {
+    "message": "HLS-Stream"
+  },
+  "streamDash": {
+    "message": "DASH-Stream"
+  },
+  "noDownloads": {
+    "message": "Es wird nichts heruntergeladen."
+  },
+  "pauseAll": {
+    "message": "Alle pausieren"
+  },
+  "resumeAll": {
+    "message": "Alle fortsetzen"
+  },
+  "pause": {
+    "message": "Pausieren"
+  },
+  "resume": {
+    "message": "Fortsetzen"
+  },
+  "openFolder": {
+    "message": "Im Ordner zeigen"
+  },
+  "stDownloading": {
+    "message": "Lädt"
+  },
+  "stQueued": {
+    "message": "Wartet"
+  },
+  "stPaused": {
+    "message": "Pausiert"
+  },
+  "stSeeding": {
+    "message": "Seedet"
+  },
+  "stError": {
+    "message": "Fehlgeschlagen"
+  },
+  "stCompleted": {
+    "message": "Fertig"
+  },
+  "setSendTo": {
+    "message": "Browser-Downloads an die App senden"
+  },
+  "setVideoBtn": {
+    "message": "Download-Schaltfläche auf Videos anzeigen"
+  },
+  "setMagnet": {
+    "message": "Bei Magnet- und .torrent-Links nach dem Speicherort fragen"
+  },
+  "setDirect": {
+    "message": "Ohne Nachfrage hinzufügen (Dialog der App überspringen)"
+  },
+  "setMin": {
+    "message": "Dateien ignorieren, die kleiner sind als (KB)"
+  },
+  "setOnly": {
+    "message": "Nur diese Dateitypen übernehmen (leer = alle)"
+  },
+  "setSkip": {
+    "message": "Diese Dateitypen nie übernehmen (z. B. jpg, png)"
+  },
+  "setSites": {
+    "message": "Downloads von diesen Websites nie übernehmen"
+  },
+  "setCategory": {
+    "message": "Speichern in"
+  },
+  "catAuto": {
+    "message": "Automatisch"
+  },
+  "setStart": {
+    "message": "Start"
+  },
+  "startDefault": {
+    "message": "Wie die App entscheidet"
+  },
+  "startNow": {
+    "message": "Sofort"
+  },
+  "startPaused": {
+    "message": "Pausiert"
+  },
+  "setSpeed": {
+    "message": "Geschwindigkeitsbegrenzung (KB/s, 0 = keine)"
+  },
+  "setPort": {
+    "message": "App-Port"
+  },
+  "hintAlt": {
+    "message": "Halte Alt beim Klick auf einen Link, damit der Browser ihn selbst herunterlädt."
+  },
+  "hintKeys": {
+    "message": "Tastenkürzel: Alt+Umschalt+D lädt das Video der Seite herunter, Alt+Umschalt+L wählt Links aus."
+  },
+  "welTitle": {
+    "message": "Open Source Download Manager ist bereit"
+  },
+  "welLead": {
+    "message": "Zwei kurze Schritte, damit die Erweiterung überall funktioniert."
+  },
+  "welStep1": {
+    "message": "1. Lass die App laufen. Beim ersten Senden fragt die App, ob sie diesen Browser zulassen soll."
+  },
+  "welStep2": {
+    "message": "2. Aktiviere alle Funktionen, damit die Erweiterung Downloads und Videos auf jeder Website abfangen und deine Anmeldung weitergeben kann."
+  },
+  "welGrant": {
+    "message": "Alle Funktionen aktivieren"
+  },
+  "welDone": {
+    "message": "Alle Funktionen sind aktiv. Lade offene Tabs neu, um dort die Video-Schaltfläche zu erhalten."
+  },
+  "sending": {
+    "message": "Sende…"
+  },
+  "failed": {
+    "message": "Fehlgeschlagen"
+  },
+  "sent": {
+    "message": "Gesendet"
+  }
+}

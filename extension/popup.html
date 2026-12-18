@@ -3,57 +3,109 @@
 <head>
   <meta charset="UTF-8">
   <style>
-    body { width: 330px; margin: 0; font: 13px "Segoe UI", system-ui, sans-serif; color: #1d2129; background: #fff; }
-    @media (prefers-color-scheme: dark) {
-      body { background: #1b1e25; color: #e6e8ee; }
-      input[type=number], input[type=text] { background: #20242c; color: inherit; border-color: #2b3039; }
-      .media li { background: #20242c; }
-    }
-    header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #8883; font-weight: 600; }
+    :root { --accent: #2f6bff; --bg: #fff; --fg: #1d2129; --muted: #6b7280; --line: #8883; --card: #f3f5f9; --field: #fff; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #1b1e25; --fg: #e6e8ee; --card: #20242c; --field: #20242c; } }
+    * { box-sizing: border-box; }
+    body { width: 360px; margin: 0; font: 13px "Segoe UI", system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+    header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
     header img { width: 22px; }
-    .status { margin-left: auto; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 99px; background: #dc262622; color: #dc2626; white-space: nowrap; }
+    .status { margin-left: auto; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 99px; background: #8882; color: var(--muted); }
     .status.on { background: #16a34a22; color: #16a34a; }
-    main { padding: 10px 14px 14px; }
-    h4 { margin: 4px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #6b7280; }
-    .media { list-style: none; margin: 0 0 6px; padding: 0; max-height: 190px; overflow: auto; }
-    .media li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; background: #f3f5f9; margin-bottom: 4px; }
-    .media .info { flex: 1; min-width: 0; }
-    .media .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-    .media small { color: #6b7280; }
-    .media button { width: auto; margin: 0; height: 26px; padding: 0 10px; }
-    .tag { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: #2f6bff22; color: #2f6bff; }
-    .empty { color: #6b7280; font-size: 12px; margin: 0 0 6px; }
-    label { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
-    label.f { flex-direction: column; align-items: stretch; gap: 4px; font-size: 12px; color: #6b7280; }
-    input[type=number], input[type=text] { border: 1px solid #e3e6ec; border-radius: 6px; padding: 5px 8px; }
-    button { width: 100%; margin-top: 8px; height: 30px; border-radius: 7px; border: 1px solid #8884; background: transparent; color: inherit; cursor: pointer; font: inherit; }
-    button.primary { background: #2f6bff; color: #fff; border-color: #2f6bff; }
-    details { margin-top: 10px; border-top: 1px solid #8883; padding-top: 6px; }
-    summary { cursor: pointer; color: #6b7280; font-size: 12px; padding: 4px 0; }
-    #msg { font-size: 12px; color: #6b7280; min-height: 16px; margin-top: 8px; }
-    #access { display: none; background: #f59e0b22; color: #b45309; padding: 8px 10px; border-radius: 7px; margin-bottom: 8px; font-size: 12px; }
-    #access button { margin-top: 6px; }
+    nav { display: flex; border-bottom: 1px solid var(--line); }
+    nav button { flex: 1; margin: 0; height: 34px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+    nav button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+    main { padding: 10px 14px 14px; max-height: 520px; overflow: auto; }
+    h4 { margin: 8px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+    ul { list-style: none; margin: 0 0 6px; padding: 0; }
+    li.row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; background: var(--card); margin-bottom: 4px; }
+    li.row .info { flex: 1; min-width: 0; }
+    .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    small { color: var(--muted); }
+    li.row button { width: auto; margin: 0; height: 26px; padding: 0 10px; }
+    .tag { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+    .empty { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+    label { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
+    label.f { flex-direction: column; align-items: stretch; gap: 4px; font-size: 12px; color: var(--muted); }
+    input[type=number], input[type=text], select { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--field); color: var(--fg); font: inherit; }
+    button { width: 100%; margin-top: 8px; height: 30px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; font: inherit; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button:disabled { opacity: .55; cursor: default; }
+    .banner { display: none; padding: 8px 10px; border-radius: 7px; margin: 10px 0 0; font-size: 12px; background: #f59e0b22; color: #b45309; }
+    @media (prefers-color-scheme: dark) { .banner { color: #fbbf24; } }
+    .banner button { margin-top: 6px; }
+    #msg { font-size: 12px; color: var(--muted); min-height: 16px; margin-top: 8px; }
+    .opts { background: var(--card); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+    .opts label { margin: 5px 0; }
+    .opts .checks { display: flex; gap: 12px; flex-wrap: wrap; }
+    .bar { height: 4px; border-radius: 2px; background: #8883; margin-top: 4px; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: var(--accent); }
+    .variants { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+    .variants button { width: auto; margin: 0; height: 24px; padding: 0 8px; }
+    .toolbar { display: flex; gap: 6px; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <header><img src="icons/icon32.png" alt=""> Open Source DM <span class="status" id="status">Offline</span></header>
+  <header><img src="icons/icon32.png" alt=""> <span data-i18n="menuRoot"></span> <span class="status" id="status"></span></header>
+  <nav role="tablist">
+    <button role="tab" data-tab="page" aria-selected="true" data-i18n="tabPage"></button>
+    <button role="tab" data-tab="downloads" aria-selected="false" data-i18n="tabDownloads"></button>
+    <button role="tab" data-tab="settings" aria-selected="false" data-i18n="tabSettings"></button>
+  </nav>
   <main>
-    <div id="access">This extension needs access to websites to catch downloads and videos.<button class="primary" id="grant">Allow access</button></div>
-    <h4>Videos on this page</h4>
-    <ul class="media" id="media"></ul>
-    <p class="empty" id="noMedia">No videos detected yet. Start playing the video, then open this again.</p>
-    <button class="primary" id="sendPage">Download video on this page</button>
-    <button id="sendLinks">Pick links to download from this page…</button>
-    <div id="msg"></div>
-    <details>
-      <summary>Settings</summary>
-      <label><input type="checkbox" id="enabled"> Send browser downloads to the app</label>
-      <label><input type="checkbox" id="videoButton"> Show a Download button on videos</label>
-      <label class="f">Ignore files smaller than (KB)<input type="number" id="minSizeKB" min="0"></label>
-      <label class="f">Never take these extensions (e.g. jpg, png)<input type="text" id="skipExt"></label>
-      <label class="f">App port<input type="number" id="port" min="1024" max="65535"></label>
-    </details>
+    <div class="banner" id="bnAccess"><span data-i18n="accessText"></span><button class="primary" id="grant" data-i18n="accessBtn"></button></div>
+    <div class="banner" id="bnOffline"><span id="offlineText"></span><button class="primary" id="startApp" data-i18n="startApp"></button></div>
+    <div class="banner" id="bnPair"><span data-i18n="statusUnpaired"></span><button class="primary" id="pairNow" data-i18n="approve"></button></div>
+
+    <section id="tab-page">
+      <h4 data-i18n="videosOnPage"></h4>
+      <ul id="media"></ul>
+      <p class="empty" id="noMedia"></p>
+      <div class="opts">
+        <label class="f"><span data-i18n="quality"></span>
+          <select id="quality">
+            <option value="best" data-i18n="qBest"></option><option value="2160" data-i18n="q2160"></option><option value="1080" data-i18n="q1080"></option>
+            <option value="720" data-i18n="q720"></option><option value="480" data-i18n="q480"></option><option value="audio" data-i18n="qAudio"></option>
+          </select></label>
+        <div class="checks">
+          <label><input type="checkbox" id="optSubs"> <span data-i18n="optSubs"></span></label>
+          <label><input type="checkbox" id="optThumb"> <span data-i18n="optThumb"></span></label>
+          <label><input type="checkbox" id="optPlaylist"> <span data-i18n="optPlaylist"></span></label>
+        </div>
+        <small id="fmtInfo"></small>
+        <button id="checkQuality" data-i18n="checkQuality"></button>
+      </div>
+      <button class="primary" id="sendPage" data-i18n="sendPage"></button>
+      <button id="sendVideos" hidden data-i18n="pickVideos"></button>
+      <button id="sendLinks" data-i18n="pickLinks"></button>
+      <div id="msg" role="status"></div>
+    </section>
+
+    <section id="tab-downloads" hidden>
+      <div class="toolbar"><button id="pauseAll" data-i18n="pauseAll"></button><button id="resumeAll" data-i18n="resumeAll"></button></div>
+      <ul id="dlist" style="margin-top:8px"></ul>
+      <p class="empty" id="noDl" data-i18n="noDownloads"></p>
+    </section>
+
+    <section id="tab-settings" hidden>
+      <label><input type="checkbox" id="enabled"> <span data-i18n="setSendTo"></span></label>
+      <label><input type="checkbox" id="videoButton"> <span data-i18n="setVideoBtn"></span></label>
+      <label><input type="checkbox" id="magnetCapture"> <span data-i18n="setMagnet"></span></label>
+      <label><input type="checkbox" id="direct"> <span data-i18n="setDirect"></span></label>
+      <label class="f"><span data-i18n="setCategory"></span><select id="category"><option value="" data-i18n="catAuto"></option></select></label>
+      <label class="f"><span data-i18n="setStart"></span>
+        <select id="start"><option value="" data-i18n="startDefault"></option><option value="now" data-i18n="startNow"></option><option value="paused" data-i18n="startPaused"></option></select></label>
+      <label class="f"><span data-i18n="setSpeed"></span><input type="number" id="speedKB" min="0"></label>
+      <label class="f"><span data-i18n="setMin"></span><input type="number" id="minSizeKB" min="0"></label>
+      <label class="f"><span data-i18n="setOnly"></span><input type="text" id="onlyExt"></label>
+      <label class="f"><span data-i18n="setSkip"></span><input type="text" id="skipExt"></label>
+      <label class="f"><span data-i18n="setSites"></span><input type="text" id="skipSites" placeholder="example.com, intranet.local"></label>
+      <label class="f"><span data-i18n="setPort"></span><input type="number" id="port" min="1024" max="65535"></label>
+      <p class="empty" data-i18n="hintAlt"></p>
+      <p class="empty" data-i18n="hintKeys"></p>
+    </section>
   </main>
+  <script src="rules.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

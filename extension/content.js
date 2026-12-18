@@ -1,4 +1,4 @@
-// Shows a small "Download" button over videos the mouse is on.
+// On every page: a small "Download" button over videos, and magnet / .torrent link capture.
 (() => {
   if (window.__osdmVideoButton) return
   window.__osdmVideoButton = true
@@ -8,9 +8,36 @@
   let current = null
   let hideTimer = null
   let enabled = false
+  let magnets = true
 
-  chrome.runtime.sendMessage({ type: 'video-button' }, (r) => { enabled = !!r?.show })
-  chrome.storage.onChanged.addListener((c) => { if (c.videoButton) enabled = c.videoButton.newValue !== false })
+  chrome.runtime.sendMessage({ type: 'page-settings' }, (r) => { enabled = !!r?.video; magnets = r?.magnet !== false })
+  chrome.storage.onChanged.addListener((c) => {
+    if (c.videoButton) enabled = c.videoButton.newValue !== false
+    if (c.magnetCapture) magnets = c.magnetCapture.newValue !== false
+  })
+
+  // Alt+click: the user wants the browser itself to download this link.
+  // Magnet and .torrent links: let the app ask where to save them.
+  document.addEventListener('click', (e) => {
+    if (e.button !== 0) return
+    if (e.altKey) { chrome.runtime.sendMessage({ type: 'bypass' }); return }
+    if (!magnets || e.defaultPrevented) return
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null
+    if (!a) return
+    const href = a.href || ''
+    const isMagnet = /^magnet:\?/i.test(href)
+    const isTorrent = /^https?:/i.test(href) && /\.torrent([?#]|$)/i.test(href)
+    if (!isMagnet && !isTorrent) return
+    e.preventDefault()
+    e.stopPropagation()
+    chrome.runtime.sendMessage({ type: 'send-magnet', url: href }, (r) => {
+      // The app was not reachable and nothing was saved: let the browser handle the link as it would have.
+      if (r?.error && r.code !== 'queued') {
+        if (isMagnet) location.href = href
+        else window.open(href, '_blank')
+      }
+    })
+  }, true)
 
   function build () {
     host = document.createElement('osdm-video-button')
@@ -37,10 +64,10 @@
       e.stopPropagation()
       const src = current?.currentSrc || current?.src || ''
       button.classList.add('busy')
-      label.textContent = 'Sending…'
+      label.textContent = chrome.i18n.getMessage('sending') || 'Sending…'
       chrome.runtime.sendMessage({ type: 'video-click', src }, (r) => {
-        label.textContent = r?.error ? 'Failed' : 'Sent'
-        setTimeout(() => { label.textContent = 'Download'; button.classList.remove('busy') }, 1800)
+        label.textContent = r?.error ? (chrome.i18n.getMessage('failed') || 'Failed') : (chrome.i18n.getMessage('sent') || 'Sent')
+        setTimeout(() => { label.textContent = chrome.i18n.getMessage('download') || 'Download'; button.classList.remove('busy') }, 1800)
       })
     })
     document.documentElement.appendChild(host)
