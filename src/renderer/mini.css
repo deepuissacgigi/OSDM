@@ -65,3 +65,6 @@ button { font: inherit; color: inherit; }
   .tray-foot button.primary { border: 1px solid ButtonText; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.tray-foot button { white-space: nowrap; padding: 6px 7px; }
+.tray-foot button#tAlt span { display: none; }
+.tray-foot button.primary { padding: 6px 14px; }

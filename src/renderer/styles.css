@@ -471,7 +471,7 @@ body.side-collapsed .side-toggle { margin-left: 10px; }
   .list tbody tr.sel td, .sidebar a.active, .pal-item.active, .chip.on { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .list tbody tr.sel td * { color: HighlightText; }
   .badge::before { forced-color-adjust: none; border: 1px solid CanvasText; }
-  .tb.primary, .btn.primary { background: ButtonText; color: ButtonFace; forced-color-adjust: none; }
+  .tb.primary, .btn.primary { background: ButtonFace; color: ButtonText; border: 2px solid ButtonText; forced-color-adjust: none; }
   .list tbody tr.drop-before td, .list tbody tr.drop-after td { border-top: 2px solid Highlight; }
   :focus-visible { outline: 2px solid Highlight; }
   .ic { stroke: currentColor; }
