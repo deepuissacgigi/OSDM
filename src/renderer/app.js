@@ -1498,7 +1498,7 @@ function setupRulesPane (pane, s) {
 function openWelcome () {
   const { el, close } = openModal(`
     <div class="body welcome">
-      <svg viewBox="0 0 24 24" class="logo-big"><rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent)"/><path d="M12 6v8m0 0-3.5-3.5M12 14l3.5-3.5M7.5 17.5h9" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 24 24" class="logo-big" aria-hidden="true"><defs><linearGradient id="wlt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c2a63"/><stop offset="1" stop-color="#0a0f24"/></linearGradient><linearGradient id="wlr" gradientUnits="userSpaceOnUse" x1="19" y1="14" x2="8" y2="4"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#3b82f6"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><rect x="1" y="1" width="22" height="22" rx="6.2" fill="url(#wlt)"/><path d="M19 10A7.4 7.4 0 1 1 14.33 5.38" fill="none" stroke="url(#wlr)" stroke-width="2.3" stroke-linecap="round"/><path d="M19.17 5.15 11.86 12.54M15.85 12.26 11.86 12.54 12.1 8.55" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h2>Welcome to Open Source Download Manager</h2>
       <p>Three optional steps to get the most out of it. You can change all of this later in Settings.</p>
       <div class="steps">
