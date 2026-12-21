@@ -1,0 +1,27 @@
+{
+    "version": "1.1.0",
+    "description": "Free download manager for Windows: fast multi-connection downloads, torrents, video sites and a browser extension.",
+    "homepage": "https://github.com/deepuissacgigi/OSDM",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/deepuissacgigi/OSDM/releases/download/v1.1.0/OSDM-1.1.0-portable.exe#/OSDM.exe",
+            "hash": "db7154fb189a45feb91b9ac0f6de8b4fae86414adb72d8f47475b5bb35ec0359"
+        }
+    },
+    "shortcuts": [
+        [
+            "OSDM.exe",
+            "Open Source Download Manager"
+        ]
+    ],
+    "persist": "OSDM-data",
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/deepuissacgigi/OSDM/releases/download/v$version/OSDM-$version-portable.exe#/OSDM.exe"
+            }
+        }
+    }
+}

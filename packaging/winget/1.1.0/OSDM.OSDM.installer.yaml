@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: OSDM.OSDM
+PackageVersion: 1.1.0
+InstallerLocale: en-US
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+UpgradeBehavior: install
+FileExtensions:
+- torrent
+Protocols:
+- magnet
+- osdm
+ReleaseDate: 2026-12-21
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/deepuissacgigi/OSDM/releases/download/v1.1.0/OSDM-Setup-1.1.0.exe
+  InstallerSha256: EEE5086C5B47CB421ECD75ECFA8C20DAEFA0047ED32EB7D53C479FAE2C23660D
+ManifestType: installer
+ManifestVersion: 1.10.0

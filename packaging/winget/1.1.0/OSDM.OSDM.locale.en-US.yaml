@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: OSDM.OSDM
+PackageVersion: 1.1.0
+PackageLocale: en-US
+Publisher: OSDM contributors
+PublisherUrl: https://github.com/deepuissacgigi/OSDM
+PublisherSupportUrl: https://github.com/deepuissacgigi/OSDM/issues
+PrivacyUrl: https://github.com/deepuissacgigi/OSDM/blob/main/PRIVACY.md
+PackageName: "Open Source Download Manager"
+PackageUrl: https://github.com/deepuissacgigi/OSDM
+License: MIT
+LicenseUrl: https://github.com/deepuissacgigi/OSDM/blob/main/LICENSE
+ShortDescription: "Free download manager for Windows: fast multi-connection downloads, torrents, video sites and a browser extension."
+Description: |-
+  Open Source Download Manager (OSDM) speeds up downloads with several connections at once, resumes after
+  interruptions, and handles HTTP, FTP, BitTorrent, magnet links and video sites (through yt-dlp). It has a
+  scheduler, speed limits, automatic retries and a browser extension for Chrome, Edge and Firefox.
+Moniker: osdm
+Tags:
+- download-manager
+- downloader
+- torrent
+- bittorrent
+- youtube-dl
+- yt-dlp
+- ftp
+ReleaseNotesUrl: https://github.com/deepuissacgigi/OSDM/releases/tag/v1.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
