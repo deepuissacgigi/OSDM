@@ -57,7 +57,7 @@ jobs:
           curl -sf "${AUTH[@]}" -X POST -H "Content-Type: application/json" -d '{"notes":"Update from GitHub Actions"}' "$API"
           echo "Submitted for review"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: extension-packages
           path: dist/extension/*.zip
