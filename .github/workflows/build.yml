@@ -24,6 +24,10 @@ jobs:
       - run: npm ci
       - run: npm test
 
+      # Critical advisories in shipped libraries stop the build; lower ones are only listed.
+      # ("ip" has no fixed release yet; it comes in through WebTorrent.)
+      - run: npm audit --omit=dev --audit-level=critical
+
       # Pull requests and manual runs: build only.
       - name: Build
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}

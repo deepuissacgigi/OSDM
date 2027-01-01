@@ -35,3 +35,18 @@ test('extracts a zip into a folder beside it, flattening a single top folder', {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('refuses an archive that unpacks to more than the limit', { skip: !systemTar() }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osdm-bomb-'))
+  try {
+    const file = path.join(dir, 'bomb.zip')
+    fs.writeFileSync(file, makeZip([{ name: 'zeros.bin', data: Buffer.alloc(3 * 1024 * 1024) }]))
+    await assert.rejects(extractArchive(file, { limits: { maxBytes: 1024 * 1024, maxFiles: 10 } }), /zip bomb/)
+    assert.ok(!fs.existsSync(path.join(dir, 'bomb')), 'nothing left behind')
+    assert.ok(fs.existsSync(file), 'archive kept')
+    const ok = await extractArchive(file)
+    assert.ok(fs.existsSync(path.join(ok.dir, 'zeros.bin')))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

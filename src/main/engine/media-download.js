@@ -314,7 +314,7 @@ export class MediaDownload extends EventEmitter {
       await fs.promises.writeFile(cookieFile, netscapeCookies(item.cookieJar), { mode: 0o600 })
     }
     const args = this.buildArgs(dir, cookieFile)
-    const proc = spawn(bin, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })
+    const proc = (this.ctx.spawn || spawn)(bin, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })
     this.proc = proc
     let lastErr = ''
     let partBase = 0 // bytes of already-finished parts (video + audio are separate files)

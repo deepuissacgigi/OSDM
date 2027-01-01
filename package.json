@@ -107,12 +107,12 @@
     ]
   },
   "dependencies": {
-    "basic-ftp": "^5.3.1",
+    "basic-ftp": "^6.2.8",
     "electron-updater": "^6.8.11",
-    "webtorrent": "^3.0.21"
+    "webtorrent": "^3.0.22"
   },
   "devDependencies": {
-    "electron": "^45.7.0",
+    "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
     "ftp-srv": "^4.6.3"
   },
@@ -120,5 +120,10 @@
     "type": "git",
     "url": "https://github.com/deepuissacgigi/OSDM.git"
   },
-  "homepage": "https://github.com/deepuissacgigi/OSDM"
+  "homepage": "https://github.com/deepuissacgigi/OSDM",
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
+  }
 }

@@ -6,9 +6,9 @@ const INVOKE = new Set([
   'open-file', 'open-folder', 'open-external', 'copy', 'read-clipboard', 'choose-folder', 'choose-file',
   'probe', 'media-status', 'media-install', 'media-probe', 'export-list', 'import-list', 'open-log',
   'open-data-dir', 'quit', 'show-extension-folder',
-  'update-status', 'update-check', 'update-download', 'update-install', 'open-releases', 'free-space', 'grab-page', 'grab-add', 'extract', 'media-install-ffmpeg', 'stats', 'stats-reset', 'thumb', 'move-to', 'rename', 'relocate', 'activity', 'activity-clear', 'mini-action', 'mini-window', 'mini-drop', 'i18n', 'torrent-open-file', 'browser-reset-token', 'file-priority', 'ban-peer', 'torrent-net', 'rss-check', 'create-torrent'
+  'update-status', 'update-check', 'update-download', 'update-install', 'open-releases', 'free-space', 'grab-page', 'grab-add', 'extract', 'media-install-ffmpeg', 'stats', 'stats-reset', 'thumb', 'move-to', 'rename', 'relocate', 'activity', 'activity-clear', 'mini-action', 'prompt-action', 'mini-window', 'mini-drop', 'i18n', 'torrent-open-file', 'browser-reset-token', 'file-priority', 'ban-peer', 'torrent-net', 'rss-check', 'create-torrent'
 ])
-const EVENTS = new Set(['state', 'settings', 'look', 'activity', 'mini-state', 'prompt-add', 'prompt-grab', 'select-files', 'theme', 'media-install-progress', 'update-status'])
+const EVENTS = new Set(['state', 'settings', 'look', 'activity', 'mini-state', 'prompt-add', 'prompt-state', 'prompt-grab', 'select-files', 'theme', 'media-install-progress', 'update-status'])
 
 contextBridge.exposeInMainWorld('osdm', {
   invoke (channel, ...args) {

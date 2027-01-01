@@ -13,6 +13,8 @@ import { Updater } from './updater.js'
 import { StateDiffer } from './state-diff.js'
 import { ActivityLog } from './activity.js'
 import { Companions } from './companions.js'
+import { AddPrompt } from './add-prompt.js'
+import { hasTarget } from './add-prompt-model.js'
 import { draw as drawLogo } from './logo.js'
 import { LANGUAGES, resolveLanguage, loadDictionary, translate } from './i18n.js'
 import { scanWithDefender, isArchive, extractArchive, systemTar } from './postprocess.js'
@@ -583,7 +585,17 @@ function browserAction (action, id) {
   return true
 }
 
+let addPrompt = null
+
+/** Ask about a new download with the card at the bottom-left; an empty request opens the full dialog. */
 function promptAdd (data) {
+  if (!hasTarget(data)) return openAddDialog(data)
+  addPrompt ||= new AddPrompt({ root: ROOT, icon: ICON, colors: () => ({ dark: nativeTheme.shouldUseDarkColors, accent: accentColor() }), manager, probe: probeUrl, openFull: openAddDialog, log })
+  addPrompt.show(data)
+}
+
+/** The Add download dialog in the main window. */
+function openAddDialog (data) {
   showWindow()
   if (win.webContents.isLoading()) pendingPrompts.push(['prompt-add', data])
   else send('prompt-add', data)
@@ -726,11 +738,12 @@ function registerIpc () {
   h('grab-add', (opts) => addPicked(opts))
   h('i18n', () => ({ lang: uiLang, languages: LANGUAGES, dict: uiDict }))
   h('mini-action', (a) => getCompanions().action(a))
+  h('prompt-action', (a) => addPrompt?.action(String(a)))
   h('mini-window', (open) => getCompanions().toggleMini(open))
   h('mini-drop', async ({ torrents = [], urls = [] } = {}) => {
     for (const p of torrents) if (/\.torrent$/i.test(p) && fs.existsSync(p)) await manager.add({ torrentPath: p, start: 'now' })
     const list = urls.filter((u) => isHttpUrl(u) || isFtpUrl(u) || isMagnet(u))
-    if (list.length) { showWindow(); promptAdd({ urls: list, source: 'mini' }) }
+    if (list.length) promptAdd({ urls: list, source: 'mini' })
   })
   h('activity', () => activity.list())
   h('activity-clear', () => activity.clear())

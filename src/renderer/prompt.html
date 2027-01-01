@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'">
+  <title>Open Source Download Manager</title>
+  <link rel="stylesheet" href="prompt.css">
+</head>
+<body>
+  <main class="card" id="card" role="dialog" aria-labelledby="pTitle" aria-describedby="pName">
+    <header>
+      <span class="badge" id="pIcon"></span>
+      <b id="pTitle">New download</b>
+      <span class="more no-i18n" id="pMore" hidden></span>
+      <span class="grow"></span>
+      <button class="ib" data-act="dismiss" title="Close" aria-label="Close"><i data-icon="x"></i></button>
+    </header>
+    <div class="name fn" id="pName"></div>
+    <div class="meta no-i18n" id="pMeta"></div>
+    <div class="folder">
+      <i data-icon="folder"></i>
+      <span class="path" id="pDir"></span>
+      <button class="link" data-act="browse">Change</button>
+    </div>
+    <div class="warn" id="pDup" hidden>This link is already in the list.</div>
+    <footer>
+      <button class="link" data-act="more">More options</button>
+      <span class="grow"></span>
+      <button class="btn" data-act="later">Add paused</button>
+      <button class="btn primary" data-act="start" id="pStart">Download now</button>
+    </footer>
+  </main>
+  <script src="icons.js"></script>
+  <script src="i18n.js"></script>
+  <script src="prompt.js"></script>
+</body>
+</html>
